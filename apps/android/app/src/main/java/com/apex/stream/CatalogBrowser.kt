@@ -17,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +48,7 @@ fun CatalogBrowser(
     var resolving by remember(mediaType, addonUrls) { mutableStateOf(false) }
     var status by remember(mediaType, addonUrls) { mutableStateOf("Loading catalogs from your add-ons…") }
     var selectedItem by remember(mediaType, addonUrls) { mutableStateOf<CatalogItem?>(null) }
+    var searchQuery by remember(mediaType, addonUrls) { mutableStateOf("") }
 
     LaunchedEffect(mediaType, addonUrls) {
         loading = true
@@ -84,6 +86,16 @@ fun CatalogBrowser(
         Spacer(Modifier.height(5.dp))
         Text("Catalogs provided by your installed community add-ons.", color = Color(0xFF9AA8CB), fontSize = 12.sp)
         Spacer(Modifier.height(14.dp))
+        if (!loading && availableStreams.isEmpty()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Search movies and series") }
+            )
+            Spacer(Modifier.height(10.dp))
+        }
         if (loading || resolving) {
             CircularProgressIndicator(color = Color(0xFFAFC0FF))
             Spacer(Modifier.height(8.dp))
@@ -121,9 +133,16 @@ fun CatalogBrowser(
                 Text(status, color = Color(0xFFB7C5F5), fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(catalogItems, key = { "${it.type}:${it.id}" }) { item ->
-                    CatalogCard(item = item, onClick = { selectedItem = item })
+            val filteredItems = catalogItems.filter {
+                searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true)
+            }
+            if (filteredItems.isEmpty()) {
+                Text("No titles match your search.", color = Color(0xFF9AA8CB), fontSize = 13.sp)
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(filteredItems, key = { "${it.type}:${it.id}" }) { item ->
+                        CatalogCard(item = item, onClick = { selectedItem = item })
+                    }
                 }
             }
         }
@@ -253,6 +272,16 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
                     meta.optString("name"),
                     meta.optString("releaseInfo"),
                     meta.optString("runtime"),
+                    meta.optString("imdbRating").takeIf { it.isNotBlank() }?.let { "IMDb $it" },
+                    meta.optJSONArray("genres")?.let { genres ->
+                        (0 until genres.length()).map { genres.optString(it) }.joinToString(", ")
+                    },
+                    meta.optJSONArray("director")?.let { directors ->
+                        (0 until directors.length()).map { directors.optString(it) }.joinToString(", ")
+                    },
+                    meta.optJSONArray("cast")?.let { cast ->
+                        "Cast: " + (0 until cast.length()).take(5).map { cast.optString(it) }.joinToString(", ")
+                    },
                     meta.optString("description")
                 ).filter { it.isNotBlank() }.joinToString(" • ")
             }.orEmpty().ifBlank { item.name + (item.description?.let { " • $it" } ?: "") }
