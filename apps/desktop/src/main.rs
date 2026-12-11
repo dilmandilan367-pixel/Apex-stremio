@@ -65,7 +65,7 @@ impl eframe::App for ApexDesktop {
             ui.add_space(10.0);
             for (index, label) in ["⌂   Home", "▣   Movies", "▤   Series", "✦   Add-ons", "◷   Library"].iter().enumerate() {
                 let selected = self.active_tab == index;
-                let response = ui.add_sized([ui.available_width(), 42.0], egui::Button::new(RichText::new(*label).color(if selected { Color32::WHITE } else { MUTED })).fill(if selected { Color32::from_rgb(54, 45, 100) } else { Color32::TRANSPARENT }).rounding(egui::Rounding::same(10.0)));
+                let response = ui.add_sized([ui.available_width(), 42.0], egui::Button::new(RichText::new(*label).color(if selected { Color32::WHITE } else { MUTED })).fill(if selected { Color32::from_rgb(54, 45, 100) } else { Color32::TRANSPARENT }));
                 if response.clicked() { self.active_tab = index; }
                 ui.add_space(5.0);
             }
@@ -82,7 +82,7 @@ impl eframe::App for ApexDesktop {
                     ui.heading(RichText::new("Your universe of entertainment.").size(29.0).strong());
                     ui.label(RichText::new("Discover movies, series and community-powered catalogs in one place.").color(MUTED));
                     ui.add_space(20.0);
-                    egui::Frame::group(ui.style()).fill(Color32::from_rgb(35, 34, 72)).rounding(egui::Rounding::same(18.0)).inner_margin(22.0).show(ui, |ui| {
+                    egui::Frame::group(ui.style()).fill(Color32::from_rgb(35, 34, 72)).inner_margin(22.0).show(ui, |ui| {
                         ui.set_min_height(170.0);
                         ui.vertical(|ui| {
                             ui.label(RichText::new("APEX ORIGINAL").small().color(Color32::from_rgb(191, 181, 255)));
@@ -97,7 +97,7 @@ impl eframe::App for ApexDesktop {
                     ui.label(RichText::new(format!("{} community sources configured", self.addons.len())).color(MUTED));
                     ui.add_space(8.0);
                     for (name, url, description) in &self.addons {
-                        egui::Frame::group(ui.style()).fill(PANEL).rounding(egui::Rounding::same(12.0)).inner_margin(12.0).show(ui, |ui| {
+                        egui::Frame::group(ui.style()).fill(PANEL).inner_margin(12.0).show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new("✦").color(PURPLE).size(20.0));
                                 ui.vertical(|ui| { ui.label(RichText::new(name).strong()); ui.label(RichText::new(description).small().color(MUTED)); });
