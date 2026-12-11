@@ -108,7 +108,7 @@ fun CatalogBrowser(
             }
             items(availableStreams) { stream ->
                 Card(
-                    modifier = Modifier.fillMaxWidth().clickable { onPlay(stream) },
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = stream.canPlayDirectly) { onPlay(stream) },
                     colors = CardDefaults.cardColors(containerColor = CatalogBg),
                     shape = RoundedCornerShape(14.dp)
                 ) {
@@ -117,7 +117,7 @@ fun CatalogBrowser(
                             Text(stream.name.ifBlank { "Stream" }, color = Color.White, fontSize = 14.sp)
                             Text(stream.title, color = CatalogMuted, fontSize = 11.sp)
                         }
-                        Text("PLAY  ▶", color = Color(0xFFBDB4FF), fontSize = 11.sp)
+                        Text(if (stream.canPlayDirectly) "PLAY  ▶" else "P2P SOURCE · NOT PLAYABLE YET", color = if (stream.canPlayDirectly) Color(0xFFBDB4FF) else Color(0xFFFFC27A), fontSize = 10.sp)
                     }
                 }
             }
@@ -214,12 +214,19 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
             }
             if (supportsStreams) {
                 val streams = ApexNative.fetchResourceJson(manifestUrl, "stream", item.type, item.id).optJSONArray("streams") ?: return@runCatching
+                val addonSubtitles = if (resources?.let { array -> (0 until array.length()).any { array.optString(it) == "subtitles" || array.optJSONObject(it)?.optString("name") == "subtitles" } } == true) {
+                    runCatching { parseSubtitles(ApexNative.fetchResourceJson(manifestUrl, "subtitles", item.type, item.id).optJSONArray("subtitles")) }.getOrDefault(emptyList())
+                } else emptyList()
                 for (index in 0 until streams.length()) {
                     val stream = streams.optJSONObject(index) ?: continue
-                    val url = stream.optString("url")
-                    if (!url.startsWith("https://")) continue
-                    val subtitles = parseSubtitles(stream.optJSONArray("subtitles"))
-                    found.add(StreamChoice(stream.optString("name", "Stream"), stream.optString("title", "Available stream"), url, subtitles))
+                    val url = stream.optString("url").takeIf { it.startsWith("https://") }.orEmpty()
+                    val infoHash = stream.optString("infoHash").takeIf { it.isNotBlank() }
+                    if (url.isBlank() && infoHash == null) continue
+                    val subtitles = (parseSubtitles(stream.optJSONArray("subtitles")) + addonSubtitles).distinctBy { it.id.ifBlank { it.url } }
+                    found.add(StreamChoice(
+                        stream.optString("name", "Stream"), stream.optString("title", "Available stream"), url, subtitles,
+                        infoHash, if (stream.has("fileIdx")) stream.optInt("fileIdx") else null
+                    ))
                 }
             }
         }
