@@ -284,6 +284,8 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
     ResolvedTitle(summary, withSubtitles.distinctBy { it.url.ifBlank { it.infoHash.orEmpty() } })
 }
 
+private fun manifestUrlHost(url: String): String = runCatching { java.net.URI(url).host ?: url }.getOrDefault(url)
+
 private fun parseSubtitles(array: org.json.JSONArray?): List<SubtitleChoice> {
     val result = mutableListOf<SubtitleChoice>()
     if (array == null) return result
