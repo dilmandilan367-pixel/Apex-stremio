@@ -66,6 +66,9 @@ private fun ApexApp() {
     var installing by remember { mutableStateOf(false) }
     var playback by remember { mutableStateOf<StreamChoice?>(null) }
     var search by remember { mutableStateOf("") }
+    var lastTitleId by remember { mutableStateOf(prefs.getString("last_title_id", "") ?: "") }
+    var lastTitleName by remember { mutableStateOf(prefs.getString("last_title_name", "") ?: "") }
+    var lastTitleType by remember { mutableStateOf(prefs.getString("last_title_type", "movie") ?: "movie") }
     val sections = listOf("Home", "Movies", "Series", "Add-ons", "Library")
 
     LaunchedEffect(Unit) {
@@ -165,14 +168,20 @@ private fun ApexApp() {
                             "Library" -> InfoPage("YOUR LIBRARY", "Your watchlist and history stay on this device. Apex does not require an account.")
                             "Movies", "Search" -> CatalogBrowser(
                                 mediaType = "movie", addonUrls = addons.map { it.url },
-                                searchQuery = search, onPlay = { playback = it }
+                                searchQuery = search, initialItemId = if (lastTitleType == "movie") lastTitleId else "",
+                                onTitlePicked = { title -> lastTitleId = title.id; lastTitleName = title.name; lastTitleType = title.type; prefs.edit().putString("last_title_id", title.id).putString("last_title_name", title.name).putString("last_title_type", title.type).apply() },
+                                onPlay = { playback = it }
                             )
                             "Series" -> CatalogBrowser(
                                 mediaType = "series", addonUrls = addons.map { it.url },
-                                searchQuery = search, onPlay = { playback = it }
+                                searchQuery = search, initialItemId = if (lastTitleType == "series") lastTitleId else "",
+                                onTitlePicked = { title -> lastTitleId = title.id; lastTitleName = title.name; lastTitleType = title.type; prefs.edit().putString("last_title_id", title.id).putString("last_title_name", title.name).putString("last_title_type", title.type).apply() },
+                                onPlay = { playback = it }
                             )
                             else -> HomePage(
                                 addonCount = addons.size,
+                                continueTitle = lastTitleName,
+                                onContinue = { selected = if (lastTitleType == "series") "Series" else "Movies" },
                                 onMovies = { selected = "Movies" },
                                 onSeries = { selected = "Series" },
                                 onAddons = { selected = "Add-ons" }
@@ -199,7 +208,7 @@ private fun ApexApp() {
 }
 
 @Composable
-private fun HomePage(addonCount: Int, onMovies: () -> Unit, onSeries: () -> Unit, onAddons: () -> Unit) {
+private fun HomePage(addonCount: Int, continueTitle: String, onContinue: () -> Unit, onMovies: () -> Unit, onSeries: () -> Unit, onAddons: () -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 30.dp)) {
         item {
             Surface(
@@ -217,7 +226,19 @@ private fun HomePage(addonCount: Int, onMovies: () -> Unit, onSeries: () -> Unit
                 }
             }
         }
-        item { Text("PICK UP WHERE YOU LEFT OFF", color = Color.White, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, fontSize = 13.sp) }
+        if (continueTitle.isNotBlank()) item {
+            Surface(color = Color(0xFF191B31), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable(onClick = onContinue)) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("▶", color = Color(0xFFBDB4FF), fontSize = 22.sp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("CONTINUE WATCHING", color = ApexMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                        Text(continueTitle, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text("Continue  →", color = Color(0xFFBDB4FF), fontSize = 12.sp)
+                }
+            }
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HomeTile("Movies", "Explore movie catalogs", "▶", onMovies, Modifier.weight(1f))
