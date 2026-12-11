@@ -138,6 +138,47 @@ impl AddonClient {
         Ok(url)
     }
 
+    /// Typed catalog request. The response preserves add-on-specific metadata fields.
+    pub async fn catalog(
+        &self,
+        addon: &AddonDescriptor,
+        media_type: &str,
+        catalog_id: &str,
+        extra: &[(&str, &str)],
+    ) -> Result<apex_core::CatalogResponse, AddonError> {
+        self.resource(addon, "catalog", media_type, Some(catalog_id), extra).await
+    }
+
+    /// Fetch full metadata for a movie, series, or episode.
+    pub async fn metadata(
+        &self,
+        addon: &AddonDescriptor,
+        media_type: &str,
+        item_id: &str,
+    ) -> Result<apex_core::MetaResponse, AddonError> {
+        self.resource(addon, "meta", media_type, Some(item_id), &[]).await
+    }
+
+    /// Resolve stream candidates for an item.
+    pub async fn streams(
+        &self,
+        addon: &AddonDescriptor,
+        media_type: &str,
+        item_id: &str,
+    ) -> Result<apex_core::StreamResponse, AddonError> {
+        self.resource(addon, "stream", media_type, Some(item_id), &[]).await
+    }
+
+    /// Resolve subtitle candidates for an item.
+    pub async fn subtitles(
+        &self,
+        addon: &AddonDescriptor,
+        media_type: &str,
+        item_id: &str,
+    ) -> Result<apex_core::SubtitleResponse, AddonError> {
+        self.resource(addon, "subtitles", media_type, Some(item_id), &[]).await
+    }
+
     pub async fn resource<T: DeserializeOwned>(
         &self,
         addon: &AddonDescriptor,
