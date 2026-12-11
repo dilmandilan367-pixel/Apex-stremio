@@ -228,6 +228,7 @@ private fun loadCatalogItems(mediaType: String, addonUrls: List<String>): Result
 private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): Result<ResolvedTitle> = runCatching {
     val found = mutableListOf<StreamChoice>()
     val externalSubtitles = mutableListOf<SubtitleChoice>()
+    val sourceErrors = mutableListOf<String>()
     var summary = item.name + (item.description?.let { " • $it" } ?: "")
     addonUrls.forEach { addonUrl ->
         runCatching {
@@ -272,7 +273,10 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
                     ))
                 }
             }
-        }
+        }.onFailure { sourceErrors.add("${manifestUrlHost(addonUrl)}: ${it.message ?: "request failed"}") }
+    }
+    if (found.isEmpty() && sourceErrors.isNotEmpty()) {
+        summary += " • Source lookup: " + sourceErrors.take(3).joinToString(" | ")
     }
     val withSubtitles = found.map { stream ->
         stream.copy(subtitles = (stream.subtitles + externalSubtitles).distinctBy { subtitle -> subtitle.id.ifBlank { subtitle.url } })
