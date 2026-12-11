@@ -24,7 +24,7 @@ pub struct AddonManifest {
     pub id_prefixes: Vec<String>,
     #[serde(default)]
     pub catalogs: Vec<CatalogDescriptor>,
-    #[serde(default)]
+    #[serde(rename = "behaviorHints", default)]
     pub behavior_hints: Option<serde_json::Value>,
     #[serde(default)]
     pub logo: Option<String>,
@@ -64,13 +64,13 @@ pub struct CatalogDescriptor {
     pub name: Option<String>,
     #[serde(default)]
     pub extra: Vec<ExtraProp>,
-    #[serde(default)]
+    #[serde(rename = "extraSupported", default)]
     pub extra_supported: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ExtraProp {
     pub name: String,
-    #[serde(default)]
+    #[serde(rename = "isRequired", default)]
     pub is_required: Option<bool>,
 }
 
@@ -78,7 +78,7 @@ pub struct ExtraProp {
 pub struct CatalogResponse {
     #[serde(default)]
     pub metas: Vec<MetaItem>,
-    #[serde(default)]
+    #[serde(rename = "cacheMaxAge", default)]
     pub cache_max_age: Option<u64>,
 }
 
@@ -96,7 +96,7 @@ pub struct MetaItem {
     pub name: String,
     #[serde(default)]
     pub poster: Option<String>,
-    #[serde(default)]
+    #[serde(rename = "posterShape", default)]
     pub poster_shape: Option<String>,
     #[serde(default)]
     pub background: Option<String>,
@@ -104,13 +104,13 @@ pub struct MetaItem {
     pub logo: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
-    #[serde(default)]
+    #[serde(rename = "releaseInfo", default)]
     pub release_info: Option<String>,
     #[serde(default)]
     pub released: Option<String>,
     #[serde(default)]
     pub runtime: Option<String>,
-    #[serde(default)]
+    #[serde(rename = "imdbRating", default)]
     pub imdb_rating: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
