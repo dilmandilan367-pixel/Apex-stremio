@@ -1,155 +1,263 @@
 use apex_addon_engine::AddonClient;
+use apex_core::{AddonDescriptor, MetaItem};
 use eframe::egui::{self, Color32, RichText, Vec2};
 use tokio::runtime::Runtime;
 
-const PURPLE: Color32 = Color32::from_rgb(125, 104, 255);
-const PANEL: Color32 = Color32::from_rgb(24, 26, 48);
-const MUTED: Color32 = Color32::from_rgb(155, 162, 195);
+const PURPLE: Color32 = Color32::from_rgb(139, 119, 255);
+const PANEL: Color32 = Color32::from_rgb(23, 25, 43);
+const MUTED: Color32 = Color32::from_rgb(151, 157, 184);
 
 struct ApexDesktop {
     runtime: Runtime,
+    client: AddonClient,
+    addons: Vec<AddonDescriptor>,
     addon_url: String,
-    addons: Vec<(String, String, String)>,
     status: String,
     active_tab: usize,
     search: String,
-    selected_title: String,
+    movies: Vec<MetaItem>,
+    series: Vec<MetaItem>,
+    selected: Option<MetaItem>,
+    continue_title: Option<MetaItem>,
+    loading: bool,
 }
 impl Default for ApexDesktop {
     fn default() -> Self {
         let runtime = Runtime::new().expect("Tokio runtime");
         let client = AddonClient::default();
+        let mut app = Self {
+            runtime, client, addons: Vec::new(), addon_url: String::new(),
+            status: "Loading catalogs from your add-ons…".into(), active_tab: 0,
+            search: String::new(), movies: Vec::new(), series: Vec::new(),
+            selected: None, continue_title: None, loading: true,
+        };
+        app.install_recommended();
+        app.refresh_catalogs();
+        app
+    }
+}
+impl ApexDesktop {
+    fn install_recommended(&mut self) {
         let presets = [
-            ("https://v3-cinemeta.strem.io/manifest.json", "Cinemeta"),
-            ("https://watchhub.strem.io/manifest.json", "WatchHub"),
-            ("https://torrentio.strem.fun/manifest.json", "Torrentio"),
+            "https://v3-cinemeta.strem.io/manifest.json",
+            "https://watchhub.strem.io/manifest.json",
+            "https://torrentio.strem.fun/manifest.json",
+            "https://opensubtitles-v3.strem.io/manifest.json",
         ];
-        let mut addons = Vec::new();
-        for (url, fallback) in presets {
-            if let Ok(descriptor) = runtime.block_on(client.discover(url)) {
-                addons.push((descriptor.manifest.name, descriptor.manifest_url.to_string(), descriptor.manifest.description.unwrap_or_default()));
-            } else {
-                addons.push((fallback.to_owned(), url.to_owned(), "Tap to retry this recommended add-on".to_owned()));
+        for url in presets {
+            if self.addons.iter().any(|a| a.manifest_url.as_str() == url) { continue; }
+            if let Ok(addon) = self.runtime.block_on(self.client.discover(url)) {
+                self.addons.push(addon);
             }
         }
-        Self { runtime, addon_url: String::new(), addons, status: "Your recommended add-ons are ready to connect.".into(), active_tab: 0, search: String::new(), selected_title: "Welcome to Apex".into() }
+    }
+    fn refresh_catalogs(&mut self) {
+        self.loading = true;
+        self.movies.clear();
+        self.series.clear();
+        let addons = self.addons.clone();
+        for addon in addons {
+            for (kind, target) in [("movie", 0), ("series", 1)] {
+                let catalogs: Vec<String> = addon.manifest.catalogs.iter()
+                    .filter(|c| c.media_type == kind)
+                    .map(|c| c.id.clone()).collect();
+                for catalog_id in catalogs {
+                    if let Ok(response) = self.runtime.block_on(self.client.catalog(&addon, kind, &catalog_id, &[])) {
+                        let target_list = if target == 0 { &mut self.movies } else { &mut self.series };
+                        target_list.extend(response.metas);
+                    }
+                }
+            }
+        }
+        self.movies.sort_by(|a,b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        self.series.sort_by(|a,b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        self.movies.dedup_by(|a,b| a.id == b.id);
+        self.series.dedup_by(|a,b| a.id == b.id);
+        self.loading = false;
+        self.status = format!("Loaded {} movies and {} series.", self.movies.len(), self.series.len());
+    }
+    fn install_custom(&mut self) {
+        match self.runtime.block_on(self.client.discover(&self.addon_url)) {
+            Ok(addon) => {
+                if !self.addons.iter().any(|a| a.manifest_url == addon.manifest_url) {
+                    self.addons.push(addon);
+                    self.addon_url.clear();
+                    self.refresh_catalogs();
+                } else { self.status = "This add-on is already installed.".into(); }
+            }
+            Err(error) => self.status = format!("Could not connect add-on: {error}"),
+        }
+    }
+    fn draw_catalog(&mut self, ui: &mut egui::Ui, kind: usize) {
+        let items = if kind == 1 { self.movies.clone() } else { self.series.clone() };
+        ui.horizontal(|ui| {
+            ui.heading(if kind == 1 { "Movies" } else { "Series" });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("↻ Refresh").clicked() { self.refresh_catalogs(); }
+            });
+        });
+        ui.label(RichText::new("Popular titles from your connected community catalogs").color(MUTED));
+        ui.add_space(12.0);
+        let query = self.search.to_lowercase();
+        let filtered: Vec<MetaItem> = items.into_iter().filter(|m| query.is_empty() || m.name.to_lowercase().contains(&query)).collect();
+        if self.loading {
+            ui.spinner();
+            ui.label("Loading catalogs…");
+        } else if filtered.is_empty() {
+            ui.label(RichText::new("No titles found. Check your internet connection or install Cinemeta in Add-ons.").color(MUTED));
+            ui.label(RichText::new(&self.status).small().color(MUTED));
+        } else {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                let columns = 6;
+                egui::Grid::new(if kind == 1 { "movie_grid" } else { "series_grid" })
+                    .num_columns(columns).spacing([14.0, 18.0]).show(ui, |ui| {
+                    for (index, item) in filtered.iter().enumerate() {
+                        ui.vertical(|ui| {
+                            let selected = self.selected.as_ref().is_some_and(|s| s.id == item.id);
+                            let frame = egui::Frame::group(ui.style()).fill(if selected { Color32::from_rgb(47, 42, 82) } else { PANEL }).inner_margin(6.0);
+                            frame.show(ui, |ui| {
+                                let poster_size = Vec2::new(116.0, 164.0);
+                                let response = if let Some(url) = &item.poster {
+                                    ui.add(egui::Image::new(url).fit_to_exact_size(poster_size).sense(egui::Sense::click()))
+                                } else {
+                                    ui.add_sized(poster_size, egui::Button::new(RichText::new(&item.name).color(Color32::WHITE)).fill(Color32::from_rgb(43, 42, 72)))
+                                };
+                                if response.clicked() { self.selected = Some(item.clone()); }
+                            });
+                            ui.add_sized([128.0, 34.0], egui::Label::new(RichText::new(&item.name).size(11.0).color(Color32::WHITE)).truncate());
+                            if let Some(year) = &item.release_info {
+                                ui.label(RichText::new(year).size(10.0).color(MUTED));
+                            }
+                        });
+                        if (index + 1) % columns == 0 { ui.end_row(); }
+                    }
+                });
+            });
+        }
     }
 }
 impl eframe::App for ApexDesktop {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        egui_extras::install_image_loaders(ctx);
         let mut visuals = egui::Visuals::dark();
-        visuals.panel_fill = Color32::from_rgb(12, 13, 27);
+        visuals.panel_fill = Color32::from_rgb(11, 12, 24);
         visuals.window_fill = PANEL;
-        visuals.extreme_bg_color = Color32::from_rgb(14, 16, 31);
-        visuals.widgets.inactive.bg_fill = Color32::from_rgb(31, 34, 61);
-        visuals.widgets.hovered.bg_fill = Color32::from_rgb(61, 53, 111);
+        visuals.extreme_bg_color = Color32::from_rgb(14, 15, 29);
+        visuals.widgets.inactive.bg_fill = Color32::from_rgb(29, 31, 53);
+        visuals.widgets.hovered.bg_fill = Color32::from_rgb(58, 51, 100);
         visuals.selection.bg_fill = PURPLE;
         ctx.set_visuals(visuals);
 
-        egui::TopBottomPanel::top("topbar").exact_height(66.0).show(ctx, |ui| {
+        egui::TopBottomPanel::top("topbar").exact_height(64.0).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.add_space(14.0);
-                ui.heading(RichText::new("◆ APEX").size(25.0).strong().color(Color32::from_rgb(204, 197, 255)));
-                ui.add_space(20.0);
-                ui.label(RichText::new("DISCOVER").small().color(MUTED));
-                ui.add_space(30.0);
-                ui.add_sized([340.0, 34.0], egui::TextEdit::singleline(&mut self.search).hint_text("Search movies and series"));
+                ui.heading(RichText::new("◆ APEX").size(24.0).strong().color(Color32::from_rgb(205, 197, 255)));
+                ui.add_space(24.0);
+                ui.add_sized([350.0, 34.0], egui::TextEdit::singleline(&mut self.search).hint_text("Search movies and series…"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new("●  LOCAL MODE").small().color(Color32::from_rgb(113, 216, 170)));
-                    ui.add_space(20.0);
+                    ui.label(RichText::new("●  NO ACCOUNT").small().color(Color32::from_rgb(113, 216, 170)));
+                    ui.add_space(16.0);
                 });
             });
         });
-
-        egui::SidePanel::left("rail").resizable(false).exact_width(190.0).frame(egui::Frame::side_top_panel(&ctx.style()).fill(Color32::from_rgb(10, 11, 23)).inner_margin(egui::Margin::symmetric(14.0, 18.0))).show(ctx, |ui| {
-            ui.add_space(10.0);
-            for (index, label) in ["⌂   Home", "▣   Movies", "▤   Series", "✦   Add-ons", "◷   Library"].iter().enumerate() {
-                let selected = self.active_tab == index;
-                let response = ui.add_sized([ui.available_width(), 42.0], egui::Button::new(RichText::new(*label).color(if selected { Color32::WHITE } else { MUTED })).fill(if selected { Color32::from_rgb(54, 45, 100) } else { Color32::TRANSPARENT }));
-                if response.clicked() { self.active_tab = index; }
-                ui.add_space(5.0);
-            }
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                ui.label(RichText::new("APEX 0.1  •  NO ACCOUNT").small().color(MUTED));
+        egui::SidePanel::left("rail").resizable(false).exact_width(174.0)
+            .frame(egui::Frame::side_top_panel(&ctx.style()).fill(Color32::from_rgb(9, 10, 21)).inner_margin(egui::Margin::symmetric(13.0, 18.0)))
+            .show(ctx, |ui| {
+                ui.add_space(10.0);
+                for (index, label) in ["⌂   Home", "▣   Movies", "▤   Series", "✦   Add-ons", "◷   Continue"] .iter().enumerate() {
+                    let selected = self.active_tab == index;
+                    if ui.add_sized([ui.available_width(), 42.0],
+                        egui::Button::new(RichText::new(*label).color(if selected { Color32::WHITE } else { MUTED }))
+                            .fill(if selected { Color32::from_rgb(51, 44, 91) } else { Color32::TRANSPARENT })).clicked() {
+                        self.active_tab = index;
+                    }
+                    ui.add_space(5.0);
+                }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.label(RichText::new("APEX  •  LOCAL LIBRARY").small().color(MUTED));
+                });
             });
-        });
-
         egui::CentralPanel::default().frame(egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin::symmetric(22.0, 18.0))).show(ctx, |ui| {
             match self.active_tab {
                 0 => {
-                    ui.label(RichText::new("WELCOME BACK").small().color(PURPLE).strong());
-                    ui.add_space(7.0);
-                    ui.heading(RichText::new("Your universe of entertainment.").size(29.0).strong());
-                    ui.label(RichText::new("Discover movies, series and community-powered catalogs in one place.").color(MUTED));
-                    ui.add_space(20.0);
-                    egui::Frame::group(ui.style()).fill(Color32::from_rgb(35, 34, 72)).inner_margin(22.0).show(ui, |ui| {
-                        ui.set_min_height(170.0);
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new("APEX ORIGINAL").small().color(Color32::from_rgb(191, 181, 255)));
-                            ui.add_space(10.0);
-                            ui.heading(RichText::new("Find something\ngreat to watch.").size(27.0).color(Color32::WHITE));
-                            ui.label(RichText::new("Your add-ons. Your catalogs. Your screen.").color(MUTED));
-                            if ui.button("Browse movies  →").clicked() { self.active_tab = 1; }
+                    ui.label(RichText::new("DISCOVER").small().strong().color(PURPLE));
+                    ui.add_space(5.0);
+                    ui.heading(RichText::new("A world of stories.").size(30.0));
+                    ui.label(RichText::new("Your movies, series and community add-ons in one place.").color(MUTED));
+                    ui.add_space(16.0);
+                    egui::Frame::group(ui.style()).fill(Color32::from_rgb(34, 32, 67)).inner_margin(22.0).show(ui, |ui| {
+                        ui.set_min_height(145.0);
+                        ui.heading(RichText::new("Find your next favourite.").size(25.0).color(Color32::WHITE));
+                        ui.label(RichText::new("Browse a growing library of films and series.").color(MUTED));
+                        ui.horizontal(|ui| {
+                            if ui.button("Explore movies  →").clicked() { self.active_tab = 1; }
+                            if ui.button("Explore series  →").clicked() { self.active_tab = 2; }
                         });
                     });
-                    ui.add_space(20.0);
-                    ui.heading("Your connected add-ons");
-                    ui.label(RichText::new(format!("{} community sources configured", self.addons.len())).color(MUTED));
-                    ui.add_space(8.0);
-                    for (name, url, description) in &self.addons {
-                        egui::Frame::group(ui.style()).fill(PANEL).inner_margin(12.0).show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new("✦").color(PURPLE).size(20.0));
-                                ui.vertical(|ui| { ui.label(RichText::new(name).strong()); ui.label(RichText::new(description).small().color(MUTED)); });
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.label(RichText::new("READY").small().color(Color32::from_rgb(113, 216, 170))); });
+                    if let Some(last) = self.continue_title.clone() {
+                        ui.add_space(18.0);
+                        ui.heading("Continue Watching");
+                        ui.horizontal(|ui| {
+                            if let Some(poster) = &last.poster { ui.add(egui::Image::new(poster).fit_to_exact_size(Vec2::new(68.0, 94.0))); }
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&last.name).strong());
+                                if ui.button("Continue  ▶").clicked() { self.selected = Some(last.clone()); self.active_tab = if last.media_type == "series" { 2 } else { 1 }; }
                             });
                         });
                     }
+                    ui.add_space(18.0);
+                    ui.heading("Your add-ons");
+                    ui.label(RichText::new(format!("{} connected sources", self.addons.len())).color(MUTED));
+                    if ui.button("Manage add-ons").clicked() { self.active_tab = 3; }
                 }
-                1 | 2 => {
-                    ui.heading(if self.active_tab == 1 { "Movies" } else { "Series" });
-                    ui.label(RichText::new("Cinemeta catalogs will appear here when the desktop catalog view is connected.").color(MUTED));
-                    ui.add_space(14.0);
-                    ui.label(RichText::new("Your add-ons are connected. Full poster browsing and playback on Windows are still in development.").color(MUTED));
-                }
+                1 | 2 => self.draw_catalog(ui, self.active_tab),
                 3 => {
                     ui.heading("Add-ons");
-                    ui.label(RichText::new("Install Stremio-compatible community add-ons.").color(MUTED));
-                    ui.add_space(14.0);
-                    ui.horizontal(|ui| {
-                        ui.add_sized([ui.available_width() - 110.0, 34.0], egui::TextEdit::singleline(&mut self.addon_url).hint_text("https://example.com/manifest.json"));
-                        if ui.add_enabled(self.addon_url.starts_with("https://"), egui::Button::new("Connect")).clicked() {
-                            match self.runtime.block_on(AddonClient::default().discover(&self.addon_url)) {
-                                Ok(descriptor) => {
-                                    let name = descriptor.manifest.name.clone();
-                                    let url = descriptor.manifest_url.to_string();
-                                    if !self.addons.iter().any(|(_, existing, _)| existing == &url) {
-                                        self.addons.push((name.clone(), url, descriptor.manifest.description.unwrap_or_default()));
-                                    }
-                                    self.status = format!("Connected: {name}");
-                                    self.addon_url.clear();
-                                }
-                                Err(error) => self.status = format!("Could not install add-on: {error}"),
-                            }
-                        }
-                    });
-                    ui.label(RichText::new(&self.status).color(MUTED));
+                    ui.label(RichText::new("Connect Stremio-compatible catalog and stream providers.").color(MUTED));
                     ui.add_space(12.0);
-                    for (name, url, description) in &self.addons {
-                        egui::Frame::group(ui.style()).fill(PANEL).inner_margin(14.0).show(ui, |ui| {
-                            ui.label(RichText::new(name).strong());
-                            ui.label(RichText::new(description).small().color(MUTED));
-                            ui.label(RichText::new(url).small().color(MUTED));
+                    ui.horizontal(|ui| {
+                        ui.add_sized([ui.available_width() - 100.0, 34.0], egui::TextEdit::singleline(&mut self.addon_url).hint_text("https://example.com/manifest.json"));
+                        if ui.add_enabled(self.addon_url.starts_with("https://"), egui::Button::new("Connect")).clicked() { self.install_custom(); }
+                    });
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(&self.status).color(MUTED));
+                    for addon in &self.addons {
+                        egui::Frame::group(ui.style()).fill(PANEL).inner_margin(12.0).show(ui, |ui| {
+                            ui.label(RichText::new(&addon.manifest.name).strong());
+                            ui.label(RichText::new(addon.manifest.description.as_deref().unwrap_or("Community add-on")).small().color(MUTED));
+                            ui.label(RichText::new(addon.manifest_url.as_str()).small().color(MUTED));
                         });
                     }
                 }
                 _ => {
-                    ui.heading("Your library");
-                    ui.label(RichText::new("Your local watchlist and viewing history. No account required.").color(MUTED));
+                    ui.heading("Continue Watching");
+                    if let Some(last) = self.continue_title.clone() {
+                        ui.horizontal(|ui| {
+                            if let Some(poster) = &last.poster { ui.add(egui::Image::new(poster).fit_to_exact_size(Vec2::new(92.0, 132.0))); }
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&last.name).strong());
+                                if ui.button("Continue  ▶").clicked() { self.selected = Some(last.clone()); self.active_tab = if last.media_type == "series" { 2 } else { 1 }; }
+                            });
+                        });
+                    } else { ui.label(RichText::new("Choose a title to add it to Continue Watching.").color(MUTED)); }
                 }
             }
+            if let Some(item) = self.selected.clone() {
+                ui.add_space(16.0);
+                egui::Frame::group(ui.style()).fill(Color32::from_rgb(28, 29, 49)).inner_margin(14.0).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if let Some(poster) = &item.poster { ui.add(egui::Image::new(poster).fit_to_exact_size(Vec2::new(78.0, 112.0))); }
+                        ui.vertical(|ui| {
+                            ui.heading(&item.name);
+                            if let Some(year) = &item.release_info { ui.label(RichText::new(year).color(MUTED)); }
+                            if let Some(rating) = &item.imdb_rating { ui.label(RichText::new(format!("IMDb  {rating}")).color(Color32::from_rgb(235, 197, 102))); }
+                            if let Some(desc) = &item.description { ui.label(RichText::new(desc).color(MUTED)); }
+                            if ui.button("＋  Continue Watching").clicked() { self.continue_title = Some(item.clone()); }
+                        });
+                    });
+                });
+            }
         });
-        let _ = (&self.selected_title, Vec2::ZERO);
     }
 }
 fn main() -> eframe::Result<()> {
