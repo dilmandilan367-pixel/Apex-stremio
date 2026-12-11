@@ -198,6 +198,7 @@ private fun loadCatalogItems(mediaType: String, addonUrls: List<String>): Result
 
 private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): Result<ResolvedTitle> = runCatching {
     val found = mutableListOf<StreamChoice>()
+    val externalSubtitles = mutableListOf<SubtitleChoice>()
     var summary = item.name + (item.description?.let { " • $it" } ?: "")
     addonUrls.forEach { addonUrl ->
         runCatching {
@@ -206,6 +207,10 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
             val resources = manifest.optJSONArray("resources")
             val supportsMeta = resources?.let { array -> (0 until array.length()).any { array.optString(it) == "meta" || array.optJSONObject(it)?.optString("name") == "meta" } } ?: true
             val supportsStreams = resources?.let { array -> (0 until array.length()).any { array.optString(it) == "stream" || array.optJSONObject(it)?.optString("name") == "stream" } } ?: true
+            val supportsSubtitles = resources?.let { array -> (0 until array.length()).any { array.optString(it) == "subtitles" || array.optJSONObject(it)?.optString("name") == "subtitles" } } ?: false
+            if (supportsSubtitles) runCatching {
+                externalSubtitles.addAll(parseSubtitles(ApexNative.fetchResourceJson(manifestUrl, "subtitles", item.type, item.id).optJSONArray("subtitles")))
+            }
             if (supportsMeta) {
                 val meta = ApexNative.fetchResourceJson(manifestUrl, "meta", item.type, item.id).optJSONObject("meta")
                 if (meta != null) {
@@ -214,15 +219,12 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
             }
             if (supportsStreams) {
                 val streams = ApexNative.fetchResourceJson(manifestUrl, "stream", item.type, item.id).optJSONArray("streams") ?: return@runCatching
-                val addonSubtitles = if (resources?.let { array -> (0 until array.length()).any { array.optString(it) == "subtitles" || array.optJSONObject(it)?.optString("name") == "subtitles" } } == true) {
-                    runCatching { parseSubtitles(ApexNative.fetchResourceJson(manifestUrl, "subtitles", item.type, item.id).optJSONArray("subtitles")) }.getOrDefault(emptyList())
-                } else emptyList()
                 for (index in 0 until streams.length()) {
                     val stream = streams.optJSONObject(index) ?: continue
                     val url = stream.optString("url").takeIf { it.startsWith("https://") }.orEmpty()
                     val infoHash = stream.optString("infoHash").takeIf { it.isNotBlank() }
                     if (url.isBlank() && infoHash == null) continue
-                    val subtitles = (parseSubtitles(stream.optJSONArray("subtitles")) + addonSubtitles).distinctBy { it.id.ifBlank { it.url } }
+                    val subtitles = parseSubtitles(stream.optJSONArray("subtitles"))
                     found.add(StreamChoice(
                         stream.optString("name", "Stream"), stream.optString("title", "Available stream"), url, subtitles,
                         infoHash, if (stream.has("fileIdx")) stream.optInt("fileIdx") else null
@@ -231,7 +233,10 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
             }
         }
     }
-    ResolvedTitle(summary, found.distinctBy { it.url })
+    val withSubtitles = found.map { stream ->
+        stream.copy(subtitles = (stream.subtitles + externalSubtitles).distinctBy { subtitle -> subtitle.id.ifBlank { subtitle.url } })
+    }
+    ResolvedTitle(summary, withSubtitles.distinctBy { it.url.ifBlank { it.infoHash.orEmpty() } })
 }
 
 private fun parseSubtitles(array: org.json.JSONArray?): List<SubtitleChoice> {
