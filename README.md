@@ -1,46 +1,54 @@
 # Apex
 
-A cross-platform streaming client foundation built around a Rust core and a native Android interface for phones and Android TV.
+A local-first streaming client foundation built around a shared Rust core and a native Android interface for phones and Android TV.
 
-> **Status: early development.** The Android shell now has a local add-on manager that fetches HTTPS manifests and persists installed add-on entries on-device. The Rust add-on client validates declared resource capabilities and safely encodes request path segments. This is still not a finished Stremio replacement: account authentication/sync, catalog browsing, Rust-to-Android integration, playback, and subtitle selection remain planned work.
+> **Status: early development.** Apex now includes Stremio-oriented Rust manifest/catalog/metadata/stream/subtitle models, a typed Rust add-on client, an Android JNI bridge, catalog browsing, metadata lookup, direct HTTPS stream selection, Media3 playback, and external subtitle selection. It is not yet a complete Stremio replacement: custom add-on authentication/configuration, catalog extra-property filters, torrent/peer-to-peer playback, alternative stream identifiers, DRM, and broad device testing remain unfinished.
 
-## Goals
+## Product direction
 
+- **No sign-in or account system.** Apex is designed to work locally without registration.
 - Rust domain core shared across platforms.
-- Stremio-compatible add-on manifest and resource protocol (`catalog`, `meta`, `stream`, and `subtitles`).
-- Multiple user-installed add-ons, configurable base URLs, and support for add-on authentication headers where an add-on's protocol permits them.
-- Android phone and Android TV interfaces, with remote/keyboard navigation.
-- Clear separation between metadata, catalogs, streams, subtitles, and playback.
+- Stremio-compatible add-on manifest and resource protocol: `catalog`, `meta`, `stream`, and `subtitles`.
+- Multiple locally installed community add-ons.
+- Android phone and Android TV interface foundations.
+- Android Media3 playback for direct HTTPS media URLs, with selectable external subtitle tracks.
 
-## Compatibility promise
+## Compatibility
 
-Apex aims for broad compatibility with add-ons that implement the documented Stremio HTTP add-on protocol. No client can honestly guarantee every community add-on: some rely on proprietary APIs, custom login flows, unsupported transports, DRM, or server-side behavior outside the protocol. Apex will report unsupported capabilities rather than silently claiming compatibility. Use only add-ons and streams you are authorized to access.
+Apex aims for broad compatibility with add-ons that follow the documented Stremio HTTP add-on protocol. No client can honestly guarantee every community add-on: some depend on custom authentication, cookies, proprietary APIs, unsupported transports, external apps, or DRM. The current Android player handles direct HTTPS streams; torrent, peer-to-peer, YouTube-ID, external-app, and DRM playback are not implemented. Add-ons with required catalog extra properties need additional filter UI and route support. Use only add-ons and streams you are authorized to access.
 
 ## Repository layout
 
-- `crates/apex-core`: shared Rust models and application logic.
-- `crates/apex-addon-engine`: manifest discovery and protocol client.
-- `apps/android`: Android application shell and on-device HTTPS add-on manager (phone + TV navigation scaffold).
+- `crates/apex-core`: shared manifest, catalog, metadata, stream, and subtitle models.
+- `crates/apex-addon-engine`: manifest discovery, capability checks, and typed HTTP resource requests.
+- `crates/apex-android-bridge`: JNI functions that expose Rust manifest validation and resource URL construction to Kotlin.
+- `apps/android`: Compose interface, local add-on manager, catalogs, and Media3 playback.
 - `docs`: architecture and compatibility notes.
 
-## Development
+## Build Rust
 
-Requirements: Rust stable, Android Studio with Android SDK, and a recent JDK. Build the Rust workspace with:
+Requirements: Rust stable.
 
 ```sh
 cargo test --workspace
 cargo build --workspace
 ```
 
-The Android app is an early shell and requires Android Studio/Gradle setup before it can be installed. The add-on manager currently validates and stores manifest details in the Android layer; it is not yet connected to the Rust add-on engine. Android packaging and device testing are not yet configured in CI.
+## Build Android on Windows
 
-## Add-ons
+Install Android Studio with the Android SDK and NDK, plus Rust stable. From PowerShell in the repository root:
 
-Add-on manifests are discovered from an add-on base URL ending in `/manifest.json`. Resource requests use the add-on's declared `resources`, `types`, and `idPrefixes`; Apex validates capabilities before making a request. See [docs/ADDON_COMPATIBILITY.md](docs/ADDON_COMPATIBILITY.md).
+```powershell
+.\scripts\build-android-rust.ps1
+```
+
+Then open `apps/android` in Android Studio and run the app. The script builds ARM64 and x86_64 JNI libraries into the app's `jniLibs` folder. The Rust bridge is used by the Android app for manifest validation and canonical resource URL generation.
+
+GitHub Actions builds the Rust workspace and a debug Android APK. Download the APK from the workflow run's Artifacts section after a successful run.
 
 ## Security
 
-Treat add-on URLs and returned stream URLs as untrusted input. Prefer HTTPS, do not disable TLS verification, and never log passwords, tokens, or authorization headers. Add-ons can expose third-party content and may observe requests made to their servers.
+Treat add-on URLs and returned stream URLs as untrusted input. Android currently requires HTTPS for add-ons, media, and external subtitles. Never disable TLS verification or log add-on secrets. Add-ons can observe requests made to their servers.
 
 ## License
 
