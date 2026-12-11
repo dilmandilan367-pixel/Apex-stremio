@@ -13,6 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.animation.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -33,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,7 +70,7 @@ fun CatalogBrowser(
         val result = withContext(Dispatchers.IO) { loadCatalogItems(mediaType, addonUrls) }
         result.onSuccess { found ->
             catalogItems.addAll(found)
-            status = if (found.isEmpty()) "No catalog results. Check that Cinemeta is connected." else ""
+            status = if (found.isEmpty()) "No titles returned. ${addonUrls.size} add-ons checked. Open Add-ons to retry Cinemeta, or check your connection." else ""
         }.onFailure { status = it.message ?: "Catalog request failed." }
         loading = false
     }
@@ -126,18 +132,27 @@ fun CatalogBrowser(
     } else {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(15.dp), contentPadding = PaddingValues(bottom = 28.dp)) {
             item {
-                Text(if (mediaType == "movie") "Movies" else "Series", color = Color.White, fontSize = 26.sp)
-                Text("Popular titles from your connected add-ons", color = CatalogMuted, fontSize = 12.sp)
+                Text(if (mediaType == "movie") "Movies" else "Series", color = Color.White, fontSize = 27.sp)
+                Text("Discover popular titles", color = CatalogMuted, fontSize = 12.sp)
             }
-            if (searchQuery.isNotBlank()) item {
-                OutlinedTextField(value = searchQuery, onValueChange = {}, readOnly = true, modifier = Modifier.fillMaxWidth(), label = { Text("Search filter") })
-            }
-            if (filtered.isEmpty()) item { Text(status.ifBlank { "No matching titles." }, color = CatalogMuted, fontSize = 13.sp) }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 12.dp)) {
-                    items(filtered, key = { "${it.type}:${it.id}" }) { item ->
-                        PosterTile(item, onClick = { selectedItem = item })
+            if (filtered.isEmpty()) item {
+                Surface(color = Color(0xFF191B31), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Your catalog is empty", color = Color.White, fontSize = 17.sp)
+                        Text(status.ifBlank { "Try reconnecting Cinemeta in Add-ons." }, color = CatalogMuted, fontSize = 12.sp)
                     }
+                }
+            }
+            if (filtered.isNotEmpty()) item {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 112.dp),
+                    modifier = Modifier.fillMaxWidth().height(((filtered.size + 3) / 4 * 230).coerceAtLeast(230).dp),
+                    userScrollEnabled = false,
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp)
+                ) {
+                    gridItems(filtered, key = { "${it.type}:${it.id}" }) { item -> PosterTile(item, onClick = { selectedItem = item }) }
                 }
             }
         }
@@ -146,14 +161,15 @@ fun CatalogBrowser(
 
 @Composable
 private fun PosterTile(item: CatalogItem, onClick: () -> Unit) {
-    Column(Modifier.width(116.dp).clickable(onClick = onClick)) {
+    val scale by animateFloatAsState(1f, animationSpec = spring(stiffness = 520f), label = "poster-scale")
+    Column(Modifier.width(116.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clickable(onClick = onClick)) {
         Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF252740))) {
-            AsyncImage(
-                model = item.poster,
-                contentDescription = item.name,
-                modifier = Modifier.width(116.dp).height(168.dp),
-                contentScale = ContentScale.Crop
-            )
+            Box(Modifier.width(116.dp).height(168.dp).background(Brush.linearGradient(listOf(Color(0xFF37345F), Color(0xFF171A2C))))) {
+                AsyncImage(model = item.poster, contentDescription = item.name, modifier = Modifier.fillMaxWidth().height(168.dp), contentScale = ContentScale.Crop)
+                if (item.poster.isNullOrBlank()) Box(Modifier.fillMaxWidth().height(168.dp), contentAlignment = Alignment.Center) {
+                    Text(item.name.take(1).uppercase(), color = Color(0xFFBDB4FF), fontSize = 36.sp)
+                }
+            }
         }
         Text(item.name, color = Color.White, fontSize = 11.sp, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
         item.year?.let { Text(it, color = CatalogMuted, fontSize = 10.sp) }
@@ -162,7 +178,9 @@ private fun PosterTile(item: CatalogItem, onClick: () -> Unit) {
 
 private fun loadCatalogItems(mediaType: String, addonUrls: List<String>): Result<List<CatalogItem>> = runCatching {
     val output = mutableListOf<CatalogItem>()
-    addonUrls.forEach { addonUrl ->
+    val failures = mutableListOf<String>()
+    val urls = (addonUrls + "https://v3-cinemeta.strem.io/manifest.json").distinct()
+    urls.forEach { addonUrl ->
         runCatching {
             val manifestUrl = normalizeManifestUrl(addonUrl)
             val manifestText = ApexNative.fetchManifestJson(manifestUrl)
@@ -191,9 +209,11 @@ private fun loadCatalogItems(mediaType: String, addonUrls: List<String>): Result
                     ))
                 }
             }
-        }
+        }.onFailure { failures.add("${addonUrl.substringAfter("://").substringBefore("/")}: ${it.message ?: "request failed"}") }
     }
-    output.distinctBy { it.id }
+    val distinct = output.distinctBy { it.id }
+    if (distinct.isEmpty() && failures.isNotEmpty()) throw IllegalStateException(failures.take(3).joinToString("\n"))
+    distinct
 }
 
 private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): Result<ResolvedTitle> = runCatching {
