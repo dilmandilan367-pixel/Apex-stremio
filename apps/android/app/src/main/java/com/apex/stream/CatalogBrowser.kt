@@ -250,13 +250,25 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
                 val streams = ApexNative.fetchResourceJson(manifestUrl, "stream", item.type, item.id).optJSONArray("streams") ?: return@runCatching
                 for (index in 0 until streams.length()) {
                     val stream = streams.optJSONObject(index) ?: continue
-                    val url = stream.optString("url").takeIf { it.startsWith("https://") }.orEmpty()
+                    val url = stream.optString("url").takeIf { it.startsWith("https://") || it.startsWith("http://") }.orEmpty()
                     val infoHash = stream.optString("infoHash").takeIf { it.isNotBlank() }
+                    val requestHeaders = buildMap {
+                        val request = stream.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
+                        if (request != null) {
+                            val keys = request.keys()
+                            while (keys.hasNext()) {
+                                val key = keys.next()
+                                put(key, request.optString(key))
+                            }
+                        }
+                    }
+                    val mimeType = stream.optJSONObject("behaviorHints")?.optString("mimeType")?.takeIf { it.isNotBlank() }
                     if (url.isBlank() && infoHash == null) continue
                     val subtitles = parseSubtitles(stream.optJSONArray("subtitles"))
                     found.add(StreamChoice(
                         stream.optString("name", "Stream"), stream.optString("title", "Available stream"), url, subtitles,
-                        infoHash, if (stream.has("fileIdx")) stream.optInt("fileIdx") else null
+                        infoHash, if (stream.has("fileIdx")) stream.optInt("fileIdx") else null,
+                        requestHeaders, mimeType
                     ))
                 }
             }
@@ -274,7 +286,7 @@ private fun parseSubtitles(array: org.json.JSONArray?): List<SubtitleChoice> {
     for (index in 0 until array.length()) {
         val subtitle = array.optJSONObject(index) ?: continue
         val url = subtitle.optString("url")
-        if (url.startsWith("https://")) result.add(SubtitleChoice(
+        if (url.startsWith("https://") || url.startsWith("http://")) result.add(SubtitleChoice(
             id = subtitle.optString("id"), url = url, language = subtitle.optString("lang"),
             label = subtitle.optString("label").ifBlank { subtitle.optString("lang") }
         ))
