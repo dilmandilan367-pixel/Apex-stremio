@@ -49,13 +49,12 @@ fn resource_url(
         segments.pop_if_empty();
         segments.push(resource);
         segments.push(media_type);
-        if !item_id.is_empty() {
-            segments.push(item_id);
+        if item_id.is_empty() {
+            segments.push(&format!("{}.json", media_type));
+        } else {
+            segments.push(&format!("{}.json", item_id));
         }
-        segments.push(""); // protocol response suffix is supplied by caller if needed
     }
-    let path = url.path().trim_end_matches('/').to_owned();
-    url.set_path(&path);
     Ok(url.to_string())
 }
 
@@ -129,6 +128,6 @@ mod tests {
             "movie",
             "tt123/extra",
         ).unwrap();
-        assert!(url.ends_with("/root/meta/movie/tt123%2Fextra"));
+        assert!(url.ends_with("/root/meta/movie/tt123%2Fextra.json"));
     }
 }
