@@ -14,18 +14,21 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.compose.ui.viewinterop.AndroidView
 
 @Composable
 fun PlaybackScreen(
@@ -33,22 +36,20 @@ fun PlaybackScreen(
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
-    val subtitles = stream.subtitles
-    varSelection(subtitles)
-    val selectedSubtitle = SubtitleSelection.current
+    var selectedSubtitle by remember(stream.url) { mutableStateOf<SubtitleChoice?>(null) }
     key(stream.url, selectedSubtitle?.id) {
         val player = remember(stream.url, selectedSubtitle?.id) {
             val mediaBuilder = MediaItem.Builder().setUri(Uri.parse(stream.url))
             if (selectedSubtitle != null) {
-                val mime = if (selectedSubtitle.url.substringBefore('?').endsWith(".srt", true)) {
+                val mime = if (selectedSubtitle!!.url.substringBefore('?').endsWith(".srt", true)) {
                     MimeTypes.APPLICATION_SUBRIP
                 } else {
                     MimeTypes.TEXT_VTT
                 }
-                val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(selectedSubtitle.url))
+                val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(selectedSubtitle!!.url))
                     .setMimeType(mime)
-                    .setLanguage(selectedSubtitle.language)
-                    .setLabel(selectedSubtitle.label)
+                    .setLanguage(selectedSubtitle!!.language)
+                    .setLabel(selectedSubtitle!!.label)
                     .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                     .build()
                 mediaBuilder.setSubtitleConfigurations(listOf(subtitleConfig))
@@ -74,25 +75,13 @@ fun PlaybackScreen(
             )
             Text("SUBTITLES", color = Color(0xFFB7C5F5))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { Button(onClick = { SubtitleSelection.current = null }) { Text("Off") } }
-                items(subtitles) { subtitle ->
-                    Button(onClick = { SubtitleSelection.current = subtitle }) {
+                item { Button(onClick = { selectedSubtitle = null }) { Text("Off") } }
+                items(stream.subtitles) { subtitle ->
+                    Button(onClick = { selectedSubtitle = subtitle }) {
                         Text(subtitle.label.ifBlank { subtitle.language })
                     }
                 }
             }
         }
-    }
-}
-
-private object SubtitleSelection {
-    var current: SubtitleChoice? = null
-}
-
-@Composable
-private fun varSelection(subtitles: List<SubtitleChoice>) {
-    // Reset stale selections when the selected stream changes.
-    androidx.compose.runtime.LaunchedEffect(subtitles) {
-        if (SubtitleSelection.current !in subtitles) SubtitleSelection.current = null
     }
 }
