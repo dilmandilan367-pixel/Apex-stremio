@@ -55,6 +55,8 @@ fun CatalogBrowser(
     mediaType: String,
     addonUrls: List<String>,
     searchQuery: String = "",
+    initialItemId: String = "",
+    onTitlePicked: (CatalogItem) -> Unit = {},
     onPlay: (StreamChoice) -> Unit
 ) {
     val catalogItems = remember(mediaType, addonUrls) { mutableStateListOf<CatalogItem>() }
@@ -73,6 +75,12 @@ fun CatalogBrowser(
             status = if (found.isEmpty()) "No titles returned. ${addonUrls.size} add-ons checked. Open Add-ons to retry Cinemeta, or check your connection." else ""
         }.onFailure { status = it.message ?: "Catalog request failed." }
         loading = false
+    }
+
+    LaunchedEffect(catalogItems.size, initialItemId) {
+        if (selectedItem == null && initialItemId.isNotBlank()) {
+            catalogItems.firstOrNull { it.id == initialItemId }?.let { selectedItem = it }
+        }
     }
 
     LaunchedEffect(selectedItem, addonUrls) {
@@ -152,7 +160,7 @@ fun CatalogBrowser(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 12.dp)
                 ) {
-                    gridItems(filtered, key = { "${it.type}:${it.id}" }) { item -> PosterTile(item, onClick = { selectedItem = item }) }
+                    gridItems(filtered, key = { "${it.type}:${it.id}" }) { item -> PosterTile(item, onClick = { selectedItem = item; onTitlePicked(item) }) }
                 }
             }
         }
