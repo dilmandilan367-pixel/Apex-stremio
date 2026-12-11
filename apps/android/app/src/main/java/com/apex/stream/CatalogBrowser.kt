@@ -154,7 +154,7 @@ fun CatalogBrowser(
             if (filtered.isNotEmpty()) item {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 112.dp),
-                    modifier = Modifier.fillMaxWidth().height(((filtered.size + 3) / 4 * 230).coerceAtLeast(230).dp),
+                    modifier = Modifier.fillMaxWidth().height(((filtered.size + 1) / 2 * 230).coerceAtLeast(230).dp),
                     userScrollEnabled = false,
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
