@@ -124,7 +124,7 @@ impl eframe::App for ApexDesktop {
                                     let name = descriptor.manifest.name.clone();
                                     let url = descriptor.manifest_url.to_string();
                                     if !self.addons.iter().any(|(_, existing, _)| existing == &url) {
-                                        self.addons.push((name.clone(), url, descriptor.manifest.description));
+                                        self.addons.push((name.clone(), url, descriptor.manifest.description.unwrap_or_default()));
                                     }
                                     self.status = format!("Connected: {name}");
                                     self.addon_url.clear();
@@ -136,7 +136,7 @@ impl eframe::App for ApexDesktop {
                     ui.label(RichText::new(&self.status).color(MUTED));
                     ui.add_space(12.0);
                     for (name, url, description) in &self.addons {
-                        egui::Frame::group(ui.style()).fill(PANEL).corner_radius(12.0).inner_margin(14.0).show(ui, |ui| {
+                        egui::Frame::group(ui.style()).fill(PANEL).inner_margin(14.0).show(ui, |ui| {
                             ui.label(RichText::new(name).strong());
                             ui.label(RichText::new(description).small().color(MUTED));
                             ui.label(RichText::new(url).small().color(MUTED));
