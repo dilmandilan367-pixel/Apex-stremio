@@ -16,7 +16,7 @@ An add-on exposes a JSON manifest at `/manifest.json`. It declares `id`, `versio
 - Unknown metadata fields are retained for add-on-specific details.
 - Safe path-segment encoding for IDs containing reserved characters.
 - Android JNI bridge for Rust manifest validation and canonical resource URL generation.
-- Android catalog loading, metadata lookup, direct HTTP(S) stream resolution, and Media3 playback with external subtitle selection.
+- Android catalog loading, metadata lookup, direct HTTPS stream resolution, and Media3 playback with external subtitle selection.
 
 ## Compatibility limits
 
