@@ -268,10 +268,10 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
                 )
             }
             val summary = metadata?.let { meta ->
-                listOf(
-                    meta.optString("name"),
-                    meta.optString("releaseInfo"),
-                    meta.optString("runtime"),
+                listOfNotNull(
+                    meta.optString("name").takeIf { it.isNotBlank() },
+                    meta.optString("releaseInfo").takeIf { it.isNotBlank() },
+                    meta.optString("runtime").takeIf { it.isNotBlank() },
                     meta.optString("imdbRating").takeIf { it.isNotBlank() }?.let { "IMDb $it" },
                     meta.optJSONArray("genres")?.let { genres ->
                         (0 until genres.length()).map { genres.optString(it) }.joinToString(", ")
@@ -282,7 +282,7 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
                     meta.optJSONArray("cast")?.let { cast ->
                         "Cast: " + (0 until cast.length()).take(5).map { cast.optString(it) }.joinToString(", ")
                     },
-                    meta.optString("description")
+                    meta.optString("description").takeIf { it.isNotBlank() }
                 ).filter { it.isNotBlank() }.joinToString(" • ")
             }.orEmpty().ifBlank { item.name + (item.description?.let { " • $it" } ?: "") }
             ResolvedTitle(summary, found)
