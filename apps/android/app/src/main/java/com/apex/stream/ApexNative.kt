@@ -47,11 +47,11 @@ object ApexNative {
 
     fun fetchManifestJson(manifestUrl: String): String {
         require(manifestUrl.startsWith("https://")) { "Apex requires HTTPS add-ons." }
-        if (available) {
+        if (available) runCatching {
             val result = JSONObject(fetchManifest(manifestUrl))
             require(!result.has("error")) { result.optString("error", "Manifest request failed") }
-            return result.toString()
-        }
+            result.toString()
+        }.getOrNull()?.let { return it }
         return readHttps(manifestUrl)
     }
 
@@ -62,11 +62,11 @@ object ApexNative {
         itemId: String
     ): JSONObject {
         require(manifestUrl.startsWith("https://")) { "Apex requires HTTPS add-ons." }
-        if (available) {
+        if (available) runCatching {
             val result = JSONObject(fetchResource(manifestUrl, resource, mediaType, itemId))
             require(!result.has("error")) { result.optString("error", "Add-on resource request failed") }
-            return result
-        }
+            result
+        }.getOrNull()?.let { return it }
         return JSONObject(readHttps(resourceUrl(manifestUrl, resource, mediaType, itemId)))
     }
 
