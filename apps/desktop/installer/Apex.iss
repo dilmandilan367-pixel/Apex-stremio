@@ -1,5 +1,5 @@
 [Setup]
-AppId={{7A6F7D10-1C51-4E80-9D28-APEX00000001}
+AppId={{7A6F7D10-1C51-4E80-9D28-A0E000000001}
 AppName=Apex
 AppVersion=0.1.0
 AppPublisher=Apex
