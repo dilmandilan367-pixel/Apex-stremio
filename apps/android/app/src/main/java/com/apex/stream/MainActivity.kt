@@ -70,6 +70,7 @@ private fun ApexApp() {
     var addonUrl by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("Add a Stremio-compatible add-on using its manifest URL.") }
     var installing by remember { mutableStateOf(false) }
+    var playback by remember { mutableStateOf<StreamChoice?>(null) }
     val sections = listOf("Home", "Movies", "Series", "Add-ons", "Library")
 
     LaunchedEffect(Unit) {
@@ -124,7 +125,9 @@ private fun ApexApp() {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                AnimatedContent(
+                if (playback != null) {
+                    PlaybackScreen(stream = playback!!, onClose = { playback = null })
+                } else AnimatedContent(
                     targetState = selected,
                     transitionSpec = {
                         (fadeIn() + slideInVertically { it / 12 }) togetherWith fadeOut()
@@ -151,11 +154,17 @@ private fun ApexApp() {
                         )
                         "Library" -> InfoPage(
                             title = "YOUR LIBRARY",
-                            subtitle = "Your saved titles and watch progress will appear here once catalog and playback services are connected."
+                            subtitle = "Your local watchlist and viewing history will live on this device. Cloud accounts are intentionally not part of Apex."
                         )
-                        "Movies", "Series" -> InfoPage(
-                            title = page.uppercase(),
-                            subtitle = "Discover catalogs from the add-ons you install. Catalog browsing is the next integration step."
+                        "Movies" -> CatalogBrowser(
+                            mediaType = "movie",
+                            addonUrls = addons.map { it.url },
+                            onPlay = { playback = it }
+                        )
+                        "Series" -> CatalogBrowser(
+                            mediaType = "series",
+                            addonUrls = addons.map { it.url },
+                            onPlay = { playback = it }
                         )
                         else -> HomePage()
                     }
@@ -214,7 +223,7 @@ private fun HomePage() {
         item {
             Text("WHAT'S NEXT", color = Color(0xFFB7C5F5), fontSize = 11.sp)
             Text(
-                "Account sign-in and sync • catalogs and metadata • stream playback • subtitles",
+                "Local-first • community catalogs • stream playback • subtitle selection",
                 color = Color(0xFF9AA8CB),
                 fontSize = 13.sp
             )
@@ -328,9 +337,12 @@ private fun fetchAddonManifest(input: String): Result<InstalledAddon> = runCatch
         require(connection.responseCode in 200..299) { "Manifest request failed (HTTP ${connection.responseCode})." }
         val body = connection.inputStream.bufferedReader().use { it.readText() }
         val json = JSONObject(body)
+        val validation = ApexNative.validate(body)
+        require(validation.optBoolean("ok")) {
+            validation.optString("error", "This is not a valid add-on manifest.")
+        }
         val name = json.optString("name").trim()
         require(name.isNotEmpty()) { "This manifest has no add-on name." }
-        require(json.optString("id").isNotBlank()) { "This manifest is missing its add-on ID." }
         InstalledAddon(name, manifestUrl, json.optString("description"))
     } finally {
         connection.disconnect()
