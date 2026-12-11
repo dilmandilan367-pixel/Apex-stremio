@@ -79,19 +79,21 @@ impl AddonClient {
                     && media_type.map_or(true, |t| {
                         types.is_empty() || types.iter().any(|v| v == t)
                     })
-                    && item_id.map_or(true, |id| {
-                        id_prefixes.is_empty() || id_prefixes.iter().any(|p| id.starts_with(p))
-                    })
+                    && (resource == "catalog"
+                        || item_id.map_or(true, |id| {
+                            id_prefixes.is_empty() || id_prefixes.iter().any(|p| id.starts_with(p))
+                        }))
             }
         });
         resource_ok
             && media_type.map_or(true, |t| {
                 manifest.types.is_empty() || manifest.types.iter().any(|v| v == t)
             })
-            && item_id.map_or(true, |id| {
-                manifest.id_prefixes.is_empty()
-                    || manifest.id_prefixes.iter().any(|p| id.starts_with(p))
-            })
+            && (resource == "catalog"
+                || item_id.map_or(true, |id| {
+                    manifest.id_prefixes.is_empty()
+                        || manifest.id_prefixes.iter().any(|p| id.starts_with(p))
+                }))
     }
 
     /// Build a protocol URL while encoding every path segment independently.
@@ -231,6 +233,14 @@ mod tests {
         assert!(!AddonClient::supports(&m, "stream", Some("series"), Some("tt123")));
         assert!(!AddonClient::supports(&m, "stream", Some("movie"), Some("other")));
         assert!(!AddonClient::supports(&m, "subtitles", Some("movie"), Some("tt123")));
+    }
+
+    #[test]
+    fn catalog_ids_are_not_filtered_by_media_id_prefixes() {
+        let m: AddonManifest = serde_json::from_str(
+            r#"{"id":"demo","version":"1","name":"Demo","resources":["catalog"],"types":["movie"],"idPrefixes":["tt"]}"#
+        ).unwrap();
+        assert!(AddonClient::supports(&m, "catalog", Some("movie"), Some("popular")));
     }
 
     #[test]
