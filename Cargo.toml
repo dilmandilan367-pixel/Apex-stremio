@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/apex-core", "crates/apex-addon-engine"]
+members = ["crates/apex-core", "crates/apex-addon-engine", "crates/apex-android-bridge"]
 [workspace.package]
 edition = "2021"
 license = "UNLICENSED"
