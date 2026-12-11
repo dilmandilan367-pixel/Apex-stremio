@@ -16,9 +16,11 @@ data class StreamChoice(
     val url: String,
     val subtitles: List<SubtitleChoice>,
     val infoHash: String? = null,
-    val fileIdx: Int? = null
+    val fileIdx: Int? = null,
+    val requestHeaders: Map<String, String> = emptyMap(),
+    val mimeType: String? = null
 ) {
-    val canPlayDirectly: Boolean get() = url.startsWith("https://")
+    val canPlayDirectly: Boolean get() = url.startsWith("https://") || url.startsWith("http://")
 }
 
 data class SubtitleChoice(
