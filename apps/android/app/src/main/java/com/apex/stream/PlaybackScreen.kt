@@ -25,6 +25,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -37,9 +41,11 @@ fun PlaybackScreen(
 ) {
     val context = LocalContext.current
     var selectedSubtitle by remember(stream.url) { mutableStateOf<SubtitleChoice?>(null) }
+    var playbackError by remember(stream.url) { mutableStateOf<String?>(null) }
     key(stream.url, selectedSubtitle?.id) {
         val player = remember(stream.url, selectedSubtitle?.id) {
             val mediaBuilder = MediaItem.Builder().setUri(Uri.parse(stream.url))
+            stream.mimeType?.let { mediaBuilder.setMimeType(it) }
             if (selectedSubtitle != null) {
                 val mime = if (selectedSubtitle!!.url.substringBefore('?').endsWith(".srt", true)) {
                     MimeTypes.APPLICATION_SUBRIP
@@ -54,7 +60,16 @@ fun PlaybackScreen(
                     .build()
                 mediaBuilder.setSubtitleConfigurations(listOf(subtitleConfig))
             }
-            ExoPlayer.Builder(context).build().apply {
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(stream.requestHeaders)
+            val mediaSourceFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(httpFactory)
+            ExoPlayer.Builder(context).setMediaSourceFactory(mediaSourceFactory).build().apply {
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        playbackError = error.message ?: "Playback failed. This source may be unavailable or unsupported."
+                    }
+                })
                 setMediaItem(mediaBuilder.build())
                 prepare()
                 playWhenReady = true
@@ -73,6 +88,7 @@ fun PlaybackScreen(
                 update = { it.player = player },
                 modifier = Modifier.fillMaxWidth().height(240.dp)
             )
+            playbackError?.let { Text("Playback error: $it", color = Color(0xFFFF9A9A)) }
             Text("SUBTITLES", color = Color(0xFFB7C5F5))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { Button(onClick = { selectedSubtitle = null }) { Text("Off") } }
