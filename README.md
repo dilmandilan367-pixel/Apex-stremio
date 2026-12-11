@@ -2,7 +2,7 @@
 
 A cross-platform streaming client foundation built around a Rust core and a native Android interface for phones and Android TV.
 
-> **Status: early development.** This repository is the project foundation, not a finished Stremio replacement. Playback, account synchronization, add-on configuration UI, and device-specific polish are planned work.
+> **Status: early development.** The Android shell now has a local add-on manager that fetches HTTPS manifests and persists installed add-on entries on-device. The Rust add-on client validates declared resource capabilities and safely encodes request path segments. This is still not a finished Stremio replacement: account authentication/sync, catalog browsing, Rust-to-Android integration, playback, and subtitle selection remain planned work.
 
 ## Goals
 
@@ -20,7 +20,7 @@ Apex aims for broad compatibility with add-ons that implement the documented Str
 
 - `crates/apex-core`: shared Rust models and application logic.
 - `crates/apex-addon-engine`: manifest discovery and protocol client.
-- `apps/android`: Android application shell (phone + TV adaptive UI).
+- `apps/android`: Android application shell and on-device HTTPS add-on manager (phone + TV navigation scaffold).
 - `docs`: architecture and compatibility notes.
 
 ## Development
@@ -32,7 +32,7 @@ cargo test --workspace
 cargo build --workspace
 ```
 
-The Android app is an early shell and requires Android Studio/Gradle setup before it can be installed. Android packaging and device testing are not yet configured in CI.
+The Android app is an early shell and requires Android Studio/Gradle setup before it can be installed. The add-on manager currently validates and stores manifest details in the Android layer; it is not yet connected to the Rust add-on engine. Android packaging and device testing are not yet configured in CI.
 
 ## Add-ons
 
