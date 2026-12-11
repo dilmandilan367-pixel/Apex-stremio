@@ -1,5 +1,5 @@
 use apex_addon_engine::AddonClient;
-use apex_core::{AddonDescriptor, MetaItem};
+use apex_core::{AddonDescriptor, MetaItem, StreamItem};
 use eframe::egui::{self, Color32, RichText, Vec2};
 use tokio::runtime::Runtime;
 
@@ -19,6 +19,8 @@ struct ApexDesktop {
     series: Vec<MetaItem>,
     selected: Option<MetaItem>,
     continue_title: Option<MetaItem>,
+    streams: Vec<StreamItem>,
+    stream_status: String,
     loading: bool,
 }
 impl Default for ApexDesktop {
@@ -29,7 +31,7 @@ impl Default for ApexDesktop {
             runtime, client, addons: Vec::new(), addon_url: String::new(),
             status: "Loading catalogs from your add-ons…".into(), active_tab: 0,
             search: String::new(), movies: Vec::new(), series: Vec::new(),
-            selected: None, continue_title: None, loading: true,
+            selected: None, continue_title: None, streams: Vec::new(), stream_status: String::new(), loading: true,
         };
         app.install_recommended();
         app.refresh_catalogs();
@@ -75,6 +77,24 @@ impl ApexDesktop {
         self.series.dedup_by(|a,b| a.id == b.id);
         self.loading = false;
         self.status = format!("Loaded {} movies and {} series.", self.movies.len(), self.series.len());
+    }
+    fn load_streams(&mut self, item: &MetaItem) {
+        self.streams.clear();
+        self.stream_status = format!("Checking stream add-ons for {}…", item.name);
+        let addons = self.addons.clone();
+        let mut found = Vec::new();
+        let mut errors = Vec::new();
+        for addon in addons {
+            match self.runtime.block_on(self.client.streams(&addon, &item.media_type, &item.id)) {
+                Ok(response) => found.extend(response.streams),
+                Err(error) => errors.push(format!("{}: {}", addon.manifest.name, error)),
+            }
+        }
+        self.streams = found;
+        self.stream_status = if self.streams.is_empty() {
+            if errors.is_empty() { "No stream add-on returned a source for this title. Install/configure a compatible stream add-on.".into() }
+            else { format!("No sources returned. {}", errors.into_iter().take(2).collect::<Vec<_>>().join(" | ")) }
+        } else { format!("Found {} stream options.", self.streams.len()) };
     }
     fn install_custom(&mut self) {
         match self.runtime.block_on(self.client.discover(&self.addon_url)) {
@@ -122,7 +142,7 @@ impl ApexDesktop {
                                 } else {
                                     ui.add_sized(poster_size, egui::Button::new(RichText::new(&item.name).color(Color32::WHITE)).fill(Color32::from_rgb(43, 42, 72)))
                                 };
-                                if response.clicked() { self.selected = Some(item.clone()); }
+                                if response.clicked() { self.selected = Some(item.clone()); self.load_streams(item); }
                             });
                             ui.add_sized([128.0, 34.0], egui::Label::new(RichText::new(&item.name).size(11.0).color(Color32::WHITE)));
                             if let Some(year) = &item.release_info {
@@ -254,6 +274,21 @@ impl eframe::App for ApexDesktop {
                             if let Some(rating) = &item.imdb_rating { ui.label(RichText::new(format!("IMDb  {rating}")).color(Color32::from_rgb(235, 197, 102))); }
                             if let Some(desc) = &item.description { ui.label(RichText::new(desc).color(MUTED)); }
                             if ui.button("＋  Continue Watching").clicked() { self.continue_title = Some(item.clone()); }
+                            if ui.button("Find streams").clicked() { self.load_streams(&item); }
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(&self.stream_status).small().color(MUTED));
+                            for stream in &self.streams {
+                                let label = format!("{} · {}", stream.name.as_deref().unwrap_or("Stream"), stream.title.as_deref().unwrap_or("Available source"));
+                                if let Some(url) = stream.url.as_deref().filter(|u| u.starts_with("https://") || u.starts_with("http://")) {
+                                    if ui.button(format!("▶  {label}")).clicked() {
+                                        if let Err(error) = open::that(url) { self.stream_status = format!("Could not open stream: {error}"); }
+                                    }
+                                } else if stream.info_hash.is_some() {
+                                    ui.label(RichText::new(format!("{label} · Torrent source (P2P playback not supported yet)")).color(Color32::from_rgb(238, 184, 105)));
+                                } else if stream.external_url.is_some() || stream.yt_id.is_some() {
+                                    ui.label(RichText::new(format!("{label} · External playback not supported")).color(MUTED));
+                                }
+                            }
                         });
                     });
                 });
