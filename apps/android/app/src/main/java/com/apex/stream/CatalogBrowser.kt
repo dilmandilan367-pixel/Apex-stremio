@@ -34,8 +34,6 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
 
 @Composable
 fun CatalogBrowser(
@@ -167,7 +165,7 @@ private fun loadCatalogItems(mediaType: String, addonUrls: List<String>): Result
     addonUrls.forEach { addonUrl ->
         runCatching {
             val manifestUrl = normalizeManifestUrl(addonUrl)
-            val manifestText = readHttps(manifestUrl)
+            val manifestText = ApexNative.fetchManifestJson(manifestUrl)
             val parsed = ApexNative.validate(manifestText)
             require(parsed.optBoolean("ok")) { parsed.optString("error", "Invalid add-on manifest") }
             val catalogs = JSONObject(manifestText).optJSONArray("catalogs") ?: return@runCatching
@@ -176,8 +174,8 @@ private fun loadCatalogItems(mediaType: String, addonUrls: List<String>): Result
                 if (catalog.optString("type") != mediaType) continue
                 val catalogId = catalog.optString("id")
                 if (catalogId.isBlank()) continue
-                val route = ApexNative.resourceUrl(manifestUrl, "catalog", mediaType, catalogId)
-                val metas = JSONObject(readHttps(route)).optJSONArray("metas") ?: continue
+                val metas = ApexNative.fetchResourceJson(manifestUrl, "catalog", mediaType, catalogId)
+                    .optJSONArray("metas") ?: continue
                 for (metaIndex in 0 until metas.length()) {
                     val meta = metas.optJSONObject(metaIndex) ?: continue
                     val id = meta.optString("id")
@@ -204,18 +202,21 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
     for (addonUrl in addonUrls) {
         val attempt = runCatching {
             val manifestUrl = normalizeManifestUrl(addonUrl)
-            val manifest = JSONObject(readHttps(manifestUrl))
+            val manifest = JSONObject(ApexNative.fetchManifestJson(manifestUrl))
             require(manifest.optString("id").isNotBlank()) { "Invalid add-on manifest" }
-            val metaRoute = ApexNative.resourceUrl(manifestUrl, "meta", item.type, item.id)
-            val metadata = runCatching { JSONObject(readHttps(metaRoute)).optJSONObject("meta") }.getOrNull()
+            val metadata = runCatching {
+                ApexNative.fetchResourceJson(manifestUrl, "meta", item.type, item.id).optJSONObject("meta")
+            }.getOrNull()
             val resolvedId = metadata?.optString("id")?.takeIf { it.isNotBlank() } ?: item.id
             val resolvedType = metadata?.optString("type")?.takeIf { it.isNotBlank() } ?: item.type
-            val route = ApexNative.resourceUrl(manifestUrl, "stream", resolvedType, resolvedId)
-            val streams = JSONObject(readHttps(route)).optJSONArray("streams")
+            val streams = ApexNative.fetchResourceJson(manifestUrl, "stream", resolvedType, resolvedId)
+                .optJSONArray("streams")
                 ?: throw IllegalStateException("No streams in add-on response")
-            val subtitleRoute = ApexNative.resourceUrl(manifestUrl, "subtitles", resolvedType, resolvedId)
             val externalSubtitles = runCatching {
-                parseSubtitles(JSONObject(readHttps(subtitleRoute)).optJSONArray("subtitles"))
+                parseSubtitles(
+                    ApexNative.fetchResourceJson(manifestUrl, "subtitles", resolvedType, resolvedId)
+                        .optJSONArray("subtitles")
+                )
             }.getOrDefault(emptyList())
             val found = mutableListOf<StreamChoice>()
             for (index in 0 until streams.length()) {
@@ -288,15 +289,4 @@ private fun normalizeManifestUrl(input: String): String {
     return if (value.endsWith("/manifest.json")) value else value.trimEnd('/') + "/manifest.json"
 }
 
-private fun readHttps(input: String): String {
-    val connection = URL(input).openConnection() as HttpsURLConnection
-    try {
-        connection.connectTimeout = 12_000
-        connection.readTimeout = 20_000
-        connection.setRequestProperty("Accept", "application/json")
-        require(connection.responseCode in 200..299) { "Add-on returned HTTP ${connection.responseCode}" }
-        return connection.inputStream.bufferedReader().use { it.readText() }
-    } finally {
-        connection.disconnect()
-    }
-}
+
