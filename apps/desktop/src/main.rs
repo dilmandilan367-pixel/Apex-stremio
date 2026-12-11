@@ -118,13 +118,13 @@ impl ApexDesktop {
                             frame.show(ui, |ui| {
                                 let poster_size = Vec2::new(116.0, 164.0);
                                 let response = if let Some(url) = &item.poster {
-                                    ui.add(egui::Image::new(url).fit_to_exact_size(poster_size).sense(egui::Sense::click()))
+                                    ui.add(egui::Image::new(url.as_str()).fit_to_exact_size(poster_size).sense(egui::Sense::click()))
                                 } else {
                                     ui.add_sized(poster_size, egui::Button::new(RichText::new(&item.name).color(Color32::WHITE)).fill(Color32::from_rgb(43, 42, 72)))
                                 };
                                 if response.clicked() { self.selected = Some(item.clone()); }
                             });
-                            ui.add_sized([128.0, 34.0], egui::Label::new(RichText::new(&item.name).size(11.0).color(Color32::WHITE)).truncate());
+                            ui.add_sized([128.0, 34.0], egui::Label::new(RichText::new(&item.name).size(11.0).color(Color32::WHITE)));
                             if let Some(year) = &item.release_info {
                                 ui.label(RichText::new(year).size(10.0).color(MUTED));
                             }
@@ -177,6 +177,7 @@ impl eframe::App for ApexDesktop {
                     ui.label(RichText::new("APEX  •  LOCAL LIBRARY").small().color(MUTED));
                 });
             });
+        let active_tab = self.active_tab;
         egui::CentralPanel::default().frame(egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin::symmetric(22.0, 18.0))).show(ctx, |ui| {
             match self.active_tab {
                 0 => {
@@ -198,7 +199,7 @@ impl eframe::App for ApexDesktop {
                         ui.add_space(18.0);
                         ui.heading("Continue Watching");
                         ui.horizontal(|ui| {
-                            if let Some(poster) = &last.poster { ui.add(egui::Image::new(poster).fit_to_exact_size(Vec2::new(68.0, 94.0))); }
+                            if let Some(poster) = &last.poster { ui.add(egui::Image::new(poster.as_str()).fit_to_exact_size(Vec2::new(68.0, 94.0))); }
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(&last.name).strong());
                                 if ui.button("Continue  ▶").clicked() { self.selected = Some(last.clone()); self.active_tab = if last.media_type == "series" { 2 } else { 1 }; }
@@ -210,7 +211,7 @@ impl eframe::App for ApexDesktop {
                     ui.label(RichText::new(format!("{} connected sources", self.addons.len())).color(MUTED));
                     if ui.button("Manage add-ons").clicked() { self.active_tab = 3; }
                 }
-                1 | 2 => self.draw_catalog(ui, self.active_tab),
+                1 | 2 => self.draw_catalog(ui, active_tab),
                 3 => {
                     ui.heading("Add-ons");
                     ui.label(RichText::new("Connect Stremio-compatible catalog and stream providers.").color(MUTED));
