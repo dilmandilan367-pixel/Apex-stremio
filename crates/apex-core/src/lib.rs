@@ -30,7 +30,7 @@ pub struct AddonManifest {
     pub logo: Option<String>,
     #[serde(default)]
     pub background: Option<String>,
-    #[serde(default)]
+    #[serde(rename = "contactEmail", default)]
     pub contact_email: Option<String>,
 }
 
