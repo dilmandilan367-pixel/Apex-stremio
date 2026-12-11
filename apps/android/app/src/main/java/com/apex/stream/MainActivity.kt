@@ -38,7 +38,9 @@ private data class AddonPreset(val name: String, val url: String, val descriptio
 private val recommendedAddons = listOf(
     AddonPreset("Cinemeta", "https://v3-cinemeta.strem.io/manifest.json", "Official movie and series catalogs"),
     AddonPreset("WatchHub", "https://watchhub.strem.io/manifest.json", "Find legal streaming availability by region"),
-    AddonPreset("Torrentio", "https://torrentio.strem.fun/manifest.json", "Community stream provider; availability depends on its configuration and source support")
+    AddonPreset("Torrentio", "https://torrentio.strem.fun/manifest.json", "Community stream provider; P2P playback needs a torrent engine"),
+    AddonPreset("OpenSubtitles v3", "https://opensubtitles-v3.strem.io/manifest.json", "Movie and series subtitle provider"),
+    AddonPreset("Public Domain Movies", "https://caching.stremio.net/publicdomainmovies.now.sh/manifest.json", "Catalog of public-domain films")
 )
 
 private val ApexBg = Color(0xFF080914)
@@ -74,16 +76,13 @@ private fun ApexApp() {
                 addons.add(InstalledAddon(item.optString("name"), item.optString("url"), item.optString("description")))
             }
         }
-        if (!prefs.getBoolean("recommended_seeded", false)) {
-            recommendedAddons.forEach { preset ->
-                val installed = withContext(Dispatchers.IO) { fetchAddonManifest(preset.url) }
-                installed.onSuccess { addon ->
-                    if (addons.none { it.url == addon.url }) addons.add(addon)
-                }
-            }
-            saveAddons(prefs, addons)
-            prefs.edit().putBoolean("recommended_seeded", true).apply()
+        val missingPresets = recommendedAddons.filter { preset -> addons.none { it.url == preset.url } }
+        missingPresets.forEach { preset ->
+            val installed = withContext(Dispatchers.IO) { fetchAddonManifest(preset.url) }
+            installed.onSuccess { addon -> if (addons.none { it.url == addon.url }) addons.add(addon) }
         }
+        if (missingPresets.isNotEmpty()) saveAddons(prefs, addons)
+        prefs.edit().putBoolean("recommended_seeded", true).apply()
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
