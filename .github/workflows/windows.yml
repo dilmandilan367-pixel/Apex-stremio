@@ -1,0 +1,30 @@
+name: Apex Windows Installer
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "crates/**"
+      - "apps/desktop/**"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Apex desktop
+        run: cargo build --release -p apex-desktop
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path apps/desktop/installer/dist | Out-Null
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" apps/desktop/installer/Apex.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Apex-Windows-Installer-x64
+          path: apps/desktop/installer/dist/Apex-Setup-x64.exe
+          if-no-files-found: error
