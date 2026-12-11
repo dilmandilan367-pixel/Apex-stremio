@@ -41,21 +41,34 @@ fun CatalogBrowser(
     addonUrls: List<String>,
     onPlay: (StreamChoice) -> Unit
 ) {
-    val items = remember(mediaType, addonUrls) { mutableStateListOf<CatalogItem>() }
+    val catalogItems = remember(mediaType, addonUrls) { mutableStateListOf<CatalogItem>() }
     var loading by remember(mediaType, addonUrls) { mutableStateOf(true) }
     var status by remember(mediaType, addonUrls) { mutableStateOf("Loading catalogs from your add-ons…") }
+    var selectedItem by remember(mediaType, addonUrls) { mutableStateOf<CatalogItem?>(null) }
 
     LaunchedEffect(mediaType, addonUrls) {
         loading = true
-        items.clear()
+        catalogItems.clear()
         val result = withContext(Dispatchers.IO) { loadCatalogItems(mediaType, addonUrls) }
         result.onSuccess { found ->
-            items.addAll(found)
+            catalogItems.addAll(found)
             status = if (found.isEmpty()) "No catalogs were returned for this category." else ""
         }.onFailure { error ->
             status = error.message ?: "Catalog request failed."
         }
         loading = false
+    }
+
+    LaunchedEffect(selectedItem) {
+        val item = selectedItem ?: return@LaunchedEffect
+        status = "Loading metadata and finding streams for ${item.name}…"
+        val result = withContext(Dispatchers.IO) { loadMetadataAndStreams(item, addonUrls) }
+        result.onSuccess { streams ->
+            if (streams.isEmpty()) status = "Metadata loaded, but no direct playable streams were returned."
+            else onPlay(streams.first())
+        }.onFailure { error ->
+            status = error.message ?: "Could not resolve this title."
+        }
     }
 
     Column {
@@ -67,19 +80,16 @@ fun CatalogBrowser(
             CircularProgressIndicator(color = Color(0xFFAFC0FF))
             Spacer(Modifier.height(8.dp))
             Text(status, color = Color(0xFF9AA8CB), fontSize = 12.sp)
-        } else if (items.isEmpty()) {
+        } else if (catalogItems.isEmpty()) {
             Text(status, color = Color(0xFF9AA8CB), fontSize = 13.sp)
         } else {
+            if (status.isNotBlank()) {
+                Text(status, color = Color(0xFFB7C5F5), fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+            }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(items, key = { "${it.type}:${it.id}" }) { item ->
-                    CatalogCard(item = item, onClick = {
-                        // The first compatible stream is resolved from the same add-on
-                        // that provided the catalog item.
-                        val result = runCatching {
-                            loadStreamsForItem(item, addonUrls)
-                        }
-                        result.onSuccess { streams -> streams.firstOrNull()?.let(onPlay) }
-                    })
+                items(catalogItems, key = { "${it.type}:${it.id}" }) { item ->
+                    CatalogCard(item = item, onClick = { selectedItem = item })
                 }
             }
         }
@@ -106,7 +116,7 @@ private fun CatalogCard(item: CatalogItem, onClick: () -> Unit) {
                 item.year?.let { Text(it, color = Color(0xFFB7C5F5), fontSize = 11.sp) }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    item.description ?: "Tap to find available streams.",
+                    item.description ?: "Tap to load full metadata and available streams.",
                     color = Color(0xFF9AA8CB),
                     fontSize = 12.sp,
                     maxLines = 5
@@ -154,13 +164,16 @@ private fun loadCatalogItems(mediaType: String, addonUrls: List<String>): Result
     output.distinctBy { it.id }
 }
 
-private fun loadStreamsForItem(item: CatalogItem, addonUrls: List<String>): List<StreamChoice> {
+private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): Result<List<StreamChoice>> = runCatching {
     addonUrls.forEach { addonUrl ->
         val manifestUrl = normalizeManifestUrl(addonUrl)
         val manifest = JSONObject(readHttps(manifestUrl))
-        val manifestId = manifest.optString("id")
-        if (manifestId.isBlank()) continue
-        val route = ApexNative.resourceUrl(manifestUrl, "stream", item.type, item.id)
+        if (manifest.optString("id").isBlank()) continue
+        val metaRoute = ApexNative.resourceUrl(manifestUrl, "meta", item.type, item.id)
+        val metadata = JSONObject(readHttps(metaRoute)).optJSONObject("meta")
+        val resolvedId = metadata?.optString("id")?.takeIf { it.isNotBlank() } ?: item.id
+        val resolvedType = metadata?.optString("type")?.takeIf { it.isNotBlank() } ?: item.type
+        val route = ApexNative.resourceUrl(manifestUrl, "stream", resolvedType, resolvedId)
         val streams = JSONObject(readHttps(route)).optJSONArray("streams") ?: continue
         val found = mutableListOf<StreamChoice>()
         for (index in 0 until streams.length()) {
@@ -192,7 +205,7 @@ private fun loadStreamsForItem(item: CatalogItem, addonUrls: List<String>): List
                 )
             )
         }
-        if (found.isNotEmpty()) return found
+        if (found.isNotEmpty()) return@runCatching found
     }
     throw IllegalStateException("No direct HTTP(S) streams were returned by your installed add-ons.")
 }
