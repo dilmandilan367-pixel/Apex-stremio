@@ -124,7 +124,9 @@ impl AddonClient {
             segments.push(resource);
             segments.push(media_type);
             if let Some(item_id) = id {
-                segments.push(item_id);
+                segments.push(&format!("{item_id}.json"));
+            } else {
+                segments.push(&format!("{media_type}.json"));
             }
         }
         {
@@ -243,7 +245,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(url.path(), "/root/stream/movie/tt123%2Fpart%202%3Fx%23y");
+        assert_eq!(url.path(), "/root/stream/movie/tt123%2Fpart%202%3Fx%23y.json");
         assert_eq!(url.query_pairs().find(|(k, _)| k == "token").unwrap().1, "abc");
         assert_eq!(
             url.query_pairs().find(|(k, _)| k == "behavior").unwrap().1,
