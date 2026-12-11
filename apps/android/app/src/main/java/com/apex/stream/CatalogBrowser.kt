@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,7 +44,9 @@ fun CatalogBrowser(
     onPlay: (StreamChoice) -> Unit
 ) {
     val catalogItems = remember(mediaType, addonUrls) { mutableStateListOf<CatalogItem>() }
+    val availableStreams = remember(mediaType, addonUrls) { mutableStateListOf<StreamChoice>() }
     var loading by remember(mediaType, addonUrls) { mutableStateOf(true) }
+    var resolving by remember(mediaType, addonUrls) { mutableStateOf(false) }
     var status by remember(mediaType, addonUrls) { mutableStateOf("Loading catalogs from your add-ons…") }
     var selectedItem by remember(mediaType, addonUrls) { mutableStateOf<CatalogItem?>(null) }
 
@@ -62,14 +65,20 @@ fun CatalogBrowser(
 
     LaunchedEffect(selectedItem) {
         val item = selectedItem ?: return@LaunchedEffect
-        status = "Loading metadata and finding streams for ${item.name}…"
+        resolving = true
+        availableStreams.clear()
+        status = "Loading full metadata and resolving sources for ${item.name}…"
         val result = withContext(Dispatchers.IO) { loadMetadataAndStreams(item, addonUrls) }
-        result.onSuccess { streams ->
-            if (streams.isEmpty()) status = "Metadata loaded, but no direct playable streams were returned."
-            else onPlay(streams.first())
+        result.onSuccess { resolved ->
+            availableStreams.addAll(resolved.streams)
+            status = resolved.summary
+            if (resolved.streams.isEmpty()) {
+                status += "  No direct HTTP(S) streams were returned."
+            }
         }.onFailure { error ->
             status = error.message ?: "Could not resolve this title."
         }
+        resolving = false
     }
 
     Column {
@@ -77,10 +86,36 @@ fun CatalogBrowser(
         Spacer(Modifier.height(5.dp))
         Text("Catalogs provided by your installed community add-ons.", color = Color(0xFF9AA8CB), fontSize = 12.sp)
         Spacer(Modifier.height(14.dp))
-        if (loading) {
+        if (loading || resolving) {
             CircularProgressIndicator(color = Color(0xFFAFC0FF))
             Spacer(Modifier.height(8.dp))
             Text(status, color = Color(0xFF9AA8CB), fontSize = 12.sp)
+        } else if (availableStreams.isNotEmpty()) {
+            Text(status, color = Color.White, fontSize = 14.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("CHOOSE A SOURCE", color = Color(0xFFB7C5F5), fontSize = 11.sp)
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                items(availableStreams) { stream ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { onPlay(stream) },
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF171F35)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(stream.name.ifBlank { "Stream" }, color = Color.White, fontSize = 15.sp)
+                            Text(stream.title, color = Color(0xFF9AA8CB), fontSize = 12.sp)
+                            Text(
+                                if (stream.subtitles.isEmpty()) "No external subtitles" else "${stream.subtitles.size} subtitle track(s)",
+                                color = Color(0xFFB7C5F5),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+            Button(onClick = { selectedItem = null; availableStreams.clear(); status = "" }) {
+                Text("Back to catalog")
+            }
         } else if (catalogItems.isEmpty()) {
             Text(status, color = Color(0xFF9AA8CB), fontSize = 13.sp)
         } else {
@@ -130,85 +165,98 @@ private fun CatalogCard(item: CatalogItem, onClick: () -> Unit) {
 private fun loadCatalogItems(mediaType: String, addonUrls: List<String>): Result<List<CatalogItem>> = runCatching {
     val output = mutableListOf<CatalogItem>()
     addonUrls.forEach { addonUrl ->
-        val manifestUrl = normalizeManifestUrl(addonUrl)
-        val manifestText = readHttps(manifestUrl)
-        val parsed = ApexNative.validate(manifestText)
-        require(parsed.optBoolean("ok")) { parsed.optString("error", "Invalid add-on manifest") }
-        val manifest = JSONObject(manifestText)
-        val catalogs = manifest.optJSONArray("catalogs") ?: return@forEach
-        for (index in 0 until catalogs.length()) {
-            val catalog = catalogs.optJSONObject(index) ?: continue
-            if (catalog.optString("type") != mediaType) continue
-            val catalogId = catalog.optString("id")
-            if (catalogId.isBlank()) continue
-            val route = ApexNative.resourceUrl(manifestUrl, "catalog", mediaType, catalogId)
-            val response = JSONObject(readHttps(route))
-            val metas = response.optJSONArray("metas") ?: continue
-            for (metaIndex in 0 until metas.length()) {
-                val meta = metas.optJSONObject(metaIndex) ?: continue
-                val id = meta.optString("id")
-                if (id.isBlank()) continue
-                output.add(
-                    CatalogItem(
-                        id = id,
-                        type = meta.optString("type", mediaType),
-                        name = meta.optString("name", "Untitled"),
-                        poster = meta.optString("poster").takeIf { it.startsWith("https://") },
-                        background = meta.optString("background").takeIf { it.startsWith("https://") },
-                        description = meta.optString("description").takeIf { it.isNotBlank() },
-                        year = meta.optString("releaseInfo").takeIf { it.isNotBlank() }
+        runCatching {
+            val manifestUrl = normalizeManifestUrl(addonUrl)
+            val manifestText = readHttps(manifestUrl)
+            val parsed = ApexNative.validate(manifestText)
+            require(parsed.optBoolean("ok")) { parsed.optString("error", "Invalid add-on manifest") }
+            val catalogs = JSONObject(manifestText).optJSONArray("catalogs") ?: return@runCatching
+            for (index in 0 until catalogs.length()) {
+                val catalog = catalogs.optJSONObject(index) ?: continue
+                if (catalog.optString("type") != mediaType) continue
+                val catalogId = catalog.optString("id")
+                if (catalogId.isBlank()) continue
+                val route = ApexNative.resourceUrl(manifestUrl, "catalog", mediaType, catalogId)
+                val metas = JSONObject(readHttps(route)).optJSONArray("metas") ?: continue
+                for (metaIndex in 0 until metas.length()) {
+                    val meta = metas.optJSONObject(metaIndex) ?: continue
+                    val id = meta.optString("id")
+                    if (id.isBlank()) continue
+                    output.add(
+                        CatalogItem(
+                            id = id,
+                            type = meta.optString("type", mediaType),
+                            name = meta.optString("name", "Untitled"),
+                            poster = meta.optString("poster").takeIf { it.startsWith("https://") },
+                            background = meta.optString("background").takeIf { it.startsWith("https://") },
+                            description = meta.optString("description").takeIf { it.isNotBlank() },
+                            year = meta.optString("releaseInfo").takeIf { it.isNotBlank() }
+                        )
                     )
-                )
+                }
             }
         }
     }
     output.distinctBy { it.id }
 }
 
-private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): Result<List<StreamChoice>> = runCatching {
+private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): Result<ResolvedTitle> = runCatching {
     for (addonUrl in addonUrls) {
-        val manifestUrl = normalizeManifestUrl(addonUrl)
-        val manifest = JSONObject(readHttps(manifestUrl))
-        if (manifest.optString("id").isBlank()) continue
-        val metaRoute = ApexNative.resourceUrl(manifestUrl, "meta", item.type, item.id)
-        val metadata = JSONObject(readHttps(metaRoute)).optJSONObject("meta")
-        val resolvedId = metadata?.optString("id")?.takeIf { it.isNotBlank() } ?: item.id
-        val resolvedType = metadata?.optString("type")?.takeIf { it.isNotBlank() } ?: item.type
-        val route = ApexNative.resourceUrl(manifestUrl, "stream", resolvedType, resolvedId)
-        val streams = JSONObject(readHttps(route)).optJSONArray("streams") ?: continue
-        val found = mutableListOf<StreamChoice>()
-        for (index in 0 until streams.length()) {
-            val stream = streams.optJSONObject(index) ?: continue
-            val url = stream.optString("url")
-            if (!url.startsWith("https://") && !url.startsWith("http://")) continue
-            val subtitles = mutableListOf<SubtitleChoice>()
-            val subtitleArray = stream.optJSONArray("subtitles") ?: org.json.JSONArray()
-            for (subtitleIndex in 0 until subtitleArray.length()) {
-                val subtitle = subtitleArray.optJSONObject(subtitleIndex) ?: continue
-                val subtitleUrl = subtitle.optString("url")
-                if (subtitleUrl.startsWith("https://") || subtitleUrl.startsWith("http://")) {
-                    subtitles.add(
-                        SubtitleChoice(
-                            id = subtitle.optString("id"),
-                            url = subtitleUrl,
-                            language = subtitle.optString("lang"),
-                            label = subtitle.optString("label").ifBlank { subtitle.optString("lang") }
+        val attempt = runCatching {
+            val manifestUrl = normalizeManifestUrl(addonUrl)
+            val manifest = JSONObject(readHttps(manifestUrl))
+            require(manifest.optString("id").isNotBlank()) { "Invalid add-on manifest" }
+            val metaRoute = ApexNative.resourceUrl(manifestUrl, "meta", item.type, item.id)
+            val metadata = runCatching { JSONObject(readHttps(metaRoute)).optJSONObject("meta") }.getOrNull()
+            val resolvedId = metadata?.optString("id")?.takeIf { it.isNotBlank() } ?: item.id
+            val resolvedType = metadata?.optString("type")?.takeIf { it.isNotBlank() } ?: item.type
+            val route = ApexNative.resourceUrl(manifestUrl, "stream", resolvedType, resolvedId)
+            val streams = JSONObject(readHttps(route)).optJSONArray("streams")
+                ?: throw IllegalStateException("No streams in add-on response")
+            val found = mutableListOf<StreamChoice>()
+            for (index in 0 until streams.length()) {
+                val stream = streams.optJSONObject(index) ?: continue
+                val url = stream.optString("url")
+                if (!url.startsWith("https://")) continue
+                val subtitles = mutableListOf<SubtitleChoice>()
+                val subtitleArray = stream.optJSONArray("subtitles") ?: org.json.JSONArray()
+                for (subtitleIndex in 0 until subtitleArray.length()) {
+                    val subtitle = subtitleArray.optJSONObject(subtitleIndex) ?: continue
+                    val subtitleUrl = subtitle.optString("url")
+                    if (subtitleUrl.startsWith("https://")) {
+                        subtitles.add(
+                            SubtitleChoice(
+                                id = subtitle.optString("id"),
+                                url = subtitleUrl,
+                                language = subtitle.optString("lang"),
+                                label = subtitle.optString("label").ifBlank { subtitle.optString("lang") }
+                            )
                         )
-                    )
+                    }
                 }
-            }
-            found.add(
-                StreamChoice(
-                    name = stream.optString("name", "Stream"),
-                    title = stream.optString("title", "Available stream"),
-                    url = url,
-                    subtitles = subtitles
+                found.add(
+                    StreamChoice(
+                        name = stream.optString("name", "Stream"),
+                        title = stream.optString("title", "Available stream"),
+                        url = url,
+                        subtitles = subtitles
+                    )
                 )
-            )
+            }
+            val summary = metadata?.let { meta ->
+                listOf(
+                    meta.optString("name"),
+                    meta.optString("releaseInfo"),
+                    meta.optString("runtime"),
+                    meta.optString("description")
+                ).filter { it.isNotBlank() }.joinToString(" • ")
+            }.orEmpty().ifBlank { item.name + (item.description?.let { " • $it" } ?: "") }
+            ResolvedTitle(summary, found)
         }
-        if (found.isNotEmpty()) return@runCatching found
+        val resolved = attempt.getOrNull()
+        if (resolved != null && resolved.streams.isNotEmpty()) return@runCatching resolved
     }
-    throw IllegalStateException("No direct HTTP(S) streams were returned by your installed add-ons.")
+    throw IllegalStateException("No direct HTTPS streams were returned by your installed add-ons.")
 }
 
 private fun normalizeManifestUrl(input: String): String {
