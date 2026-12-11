@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -165,7 +166,7 @@ private fun loadCatalogItems(mediaType: String, addonUrls: List<String>): Result
 }
 
 private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): Result<List<StreamChoice>> = runCatching {
-    addonUrls.forEach { addonUrl ->
+    for (addonUrl in addonUrls) {
         val manifestUrl = normalizeManifestUrl(addonUrl)
         val manifest = JSONObject(readHttps(manifestUrl))
         if (manifest.optString("id").isBlank()) continue
