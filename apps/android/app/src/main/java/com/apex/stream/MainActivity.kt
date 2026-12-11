@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -121,22 +122,21 @@ private fun ApexApp() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("APEX", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
                         Spacer(Modifier.width(18.dp))
-                        Text("DISCOVER", color = ApexMuted, fontSize = 10.sp, letterSpacing = 2.sp)
                         Spacer(Modifier.weight(1f))
                         OutlinedTextField(
                             value = search,
                             onValueChange = { search = it },
-                            modifier = Modifier.widthIn(min = 160.dp, max = 300.dp).height(52.dp),
+                            modifier = Modifier.weight(1f).height(52.dp),
                             singleLine = true,
                             placeholder = { Text("Search movies & series…", fontSize = 12.sp) },
                             shape = RoundedCornerShape(16.dp)
                         )
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("●", color = Color(0xFF6CD6A5), fontSize = 12.sp)
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        sections.forEach { section ->
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(end = 8.dp)) {
+                        items(sections) { section ->
                             val active = selected == section
                             Surface(
                                 color = if (active) Color(0xFF29234D) else Color(0xFF15172B),
