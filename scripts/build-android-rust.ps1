@@ -26,6 +26,8 @@ if (-not $ndk) {
     throw "Android NDK not found. Install it in Android Studio SDK Manager and set ANDROID_NDK_HOME."
 }
 $env:ANDROID_NDK_HOME = $ndk
+rustup target add aarch64-linux-android x86_64-linux-android
+if ($LASTEXITCODE -ne 0) { throw "Could not install Rust Android targets." }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $repoRoot
