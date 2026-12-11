@@ -213,6 +213,10 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
             val route = ApexNative.resourceUrl(manifestUrl, "stream", resolvedType, resolvedId)
             val streams = JSONObject(readHttps(route)).optJSONArray("streams")
                 ?: throw IllegalStateException("No streams in add-on response")
+            val subtitleRoute = ApexNative.resourceUrl(manifestUrl, "subtitles", resolvedType, resolvedId)
+            val externalSubtitles = runCatching {
+                parseSubtitles(JSONObject(readHttps(subtitleRoute)).optJSONArray("subtitles"))
+            }.getOrDefault(emptyList())
             val found = mutableListOf<StreamChoice>()
             for (index in 0 until streams.length()) {
                 val stream = streams.optJSONObject(index) ?: continue
@@ -239,7 +243,7 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
                         name = stream.optString("name", "Stream"),
                         title = stream.optString("title", "Available stream"),
                         url = url,
-                        subtitles = subtitles
+                        subtitles = (subtitles + externalSubtitles).distinctBy { it.id.ifBlank { it.url } }
                     )
                 )
             }
@@ -257,6 +261,25 @@ private fun loadMetadataAndStreams(item: CatalogItem, addonUrls: List<String>): 
         if (resolved != null && resolved.streams.isNotEmpty()) return@runCatching resolved
     }
     throw IllegalStateException("No direct HTTPS streams were returned by your installed add-ons.")
+}
+
+private fun parseSubtitles(array: org.json.JSONArray?): List<SubtitleChoice> {
+    val result = mutableListOf<SubtitleChoice>()
+    if (array == null) return result
+    for (index in 0 until array.length()) {
+        val subtitle = array.optJSONObject(index) ?: continue
+        val url = subtitle.optString("url")
+        if (!url.startsWith("https://")) continue
+        result.add(
+            SubtitleChoice(
+                id = subtitle.optString("id"),
+                url = url,
+                language = subtitle.optString("lang"),
+                label = subtitle.optString("label").ifBlank { subtitle.optString("lang") }
+            )
+        )
+    }
+    return result
 }
 
 private fun normalizeManifestUrl(input: String): String {
