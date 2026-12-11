@@ -23,3 +23,5 @@ data class SubtitleChoice(
     val language: String,
     val label: String
 )
+
+data class ResolvedTitle(val summary: String, val streams: List<StreamChoice>)
