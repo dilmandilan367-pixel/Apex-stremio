@@ -49,8 +49,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
 
 private data class InstalledAddon(val name: String, val url: String, val description: String)
 
@@ -328,25 +326,15 @@ private fun fetchAddonManifest(input: String): Result<InstalledAddon> = runCatch
     require(normalized.startsWith("https://")) { "Enter a valid HTTPS add-on URL." }
     val manifestUrl = if (normalized.endsWith("/manifest.json")) normalized
         else normalized.trimEnd('/') + "/manifest.json"
-    val connection = URL(manifestUrl).openConnection() as HttpsURLConnection
-    try {
-        connection.connectTimeout = 10_000
-        connection.readTimeout = 10_000
-        connection.requestMethod = "GET"
-        connection.setRequestProperty("Accept", "application/json")
-        require(connection.responseCode in 200..299) { "Manifest request failed (HTTP ${connection.responseCode})." }
-        val body = connection.inputStream.bufferedReader().use { it.readText() }
-        val json = JSONObject(body)
-        val validation = ApexNative.validate(body)
-        require(validation.optBoolean("ok")) {
-            validation.optString("error", "This is not a valid add-on manifest.")
-        }
-        val name = json.optString("name").trim()
-        require(name.isNotEmpty()) { "This manifest has no add-on name." }
-        InstalledAddon(name, manifestUrl, json.optString("description"))
-    } finally {
-        connection.disconnect()
+    val body = ApexNative.fetchManifestJson(manifestUrl)
+    val json = JSONObject(body)
+    val validation = ApexNative.validate(body)
+    require(validation.optBoolean("ok")) {
+        validation.optString("error", "This is not a valid add-on manifest.")
     }
+    val name = json.optString("name").trim()
+    require(name.isNotEmpty()) { "This manifest has no add-on name." }
+    InstalledAddon(name, manifestUrl, json.optString("description"))
 }
 
 private fun saveAddons(
