@@ -277,7 +277,7 @@ impl eframe::App for ApexDesktop {
                             if ui.button("Find streams").clicked() { self.load_streams(&item); }
                             ui.add_space(6.0);
                             ui.label(RichText::new(&self.stream_status).small().color(MUTED));
-                            for stream in &self.streams {
+                            for stream in self.streams.clone() {
                                 let label = format!("{} · {}", stream.name.as_deref().unwrap_or("Stream"), stream.title.as_deref().unwrap_or("Available source"));
                                 if let Some(url) = stream.url.as_deref().filter(|u| u.starts_with("https://") || u.starts_with("http://")) {
                                     if ui.button(format!("▶  {label}")).clicked() {
